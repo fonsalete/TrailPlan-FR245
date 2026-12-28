@@ -1,0 +1,2848 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>TrailPlan FR245 — Mobile &amp; Offline Ready</title>
+  <!-- Leaflet CSS (OpenStreetMap) avec repli gracieux si bloqué -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --bg: #0b0f14;
+      --card: #141b24;
+      --card-elev: #1b2430;
+      --border: #263140;
+      --text: #e6edf3;
+      --muted: #8b9bb0;
+      --orange: #f59e0b;
+      --orange-soft: rgba(245, 158, 11, 0.16);
+      --green: #22c55e;
+      --green-soft: rgba(34, 197, 94, 0.16);
+      --blue: #00c2ff;
+      --blue-soft: rgba(0, 194, 255, 0.16);
+      --purple: #a855f7;
+      --purple-soft: rgba(168, 85, 247, 0.16);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.16);
+      --red: #ef4444;
+      --red-soft: rgba(239, 68, 68, 0.16);
+      --radius: 14px;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 14px;
+      line-height: 1.45;
+      overflow-x: hidden;
+    }
+
+    button, input, select, textarea {
+      font-family: inherit;
+      font-size: 14px;
+      color: var(--text);
+    }
+
+    button {
+      cursor: pointer;
+      touch-action: manipulation;
+      min-height: 44px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--card-elev);
+      padding: 0 14px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
+    }
+
+    button:active {
+      transform: scale(0.98);
+    }
+
+    .btn-primary {
+      background: var(--orange);
+      border-color: var(--orange);
+      color: #0d1117;
+      font-weight: 700;
+    }
+
+    .btn-green {
+      background: var(--green-soft);
+      border-color: rgba(34, 197, 94, 0.45);
+      color: #86efac;
+    }
+
+    .btn-blue {
+      background: var(--blue-soft);
+      border-color: rgba(0, 194, 255, 0.45);
+      color: #7dd3fc;
+    }
+
+    .btn-purple {
+      background: var(--purple-soft);
+      border-color: rgba(168, 85, 247, 0.45);
+      color: #d8b4fe;
+    }
+
+    .btn-danger {
+      background: var(--red-soft);
+      border-color: rgba(239, 68, 68, 0.45);
+      color: #fca5a5;
+    }
+
+    .btn-sm {
+      min-height: 36px;
+      padding: 0 10px;
+      font-size: 12px;
+      border-radius: 10px;
+    }
+
+    /* Diagnostic Banner (hidden unless JS error) */
+    #error-banner {
+      display: none;
+      background: #450a0a;
+      border-bottom: 1px solid #ef4444;
+      color: #fecaca;
+      padding: 10px 14px;
+      font-size: 12px;
+      word-break: break-word;
+    }
+
+    /* Header */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(13, 17, 23, 0.94);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 14px;
+    }
+
+    .header-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .brand-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #f97316, #ea580c);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      color: #0d1117;
+      flex-shrink: 0;
+      box-shadow: 0 6px 18px rgba(249, 115, 22, 0.25);
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+    }
+
+    .brand h1 span {
+      color: var(--orange);
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    /* Tabs */
+    .tabs-wrap {
+      border-bottom: 1px solid var(--border);
+      background: #10151c;
+    }
+
+    .tabs-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 8px 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+    }
+
+    .tabs-inner::-webkit-scrollbar { display: none; }
+
+    .tab-btn {
+      flex: 0 0 auto;
+      min-height: 40px;
+      padding: 0 14px;
+      border-radius: 999px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .tab-btn.active {
+      background: var(--orange-soft);
+      border-color: var(--orange);
+      color: #fff;
+    }
+
+    .tab-add {
+      flex: 0 0 auto;
+      min-height: 40px;
+      padding: 0 14px;
+      border-radius: 999px;
+      background: transparent;
+      border: 1px dashed var(--border);
+      color: var(--blue);
+      font-size: 13px;
+      white-space: nowrap;
+    }
+
+    /* Main Layout */
+    main {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 16px 14px 48px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+    }
+
+    .card-title {
+      margin: 0 0 10px 0;
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+
+    @media (min-width: 720px) {
+      .kpi-grid {
+        grid-template-columns: repeat(4, 1fr);
+      }
+    }
+
+    .kpi {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+    }
+
+    .kpi-label {
+      font-size: 11px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .kpi-value {
+      font-size: 22px;
+      font-weight: 800;
+      margin-top: 4px;
+      color: var(--text);
+    }
+
+    .kpi-sub {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 14px;
+    }
+
+    @media (min-width: 820px) {
+      .grid-2 {
+        grid-template-columns: 1fr 1fr;
+      }
+    }
+
+    /* Form Controls */
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+
+    @media (min-width: 720px) {
+      .form-grid {
+        grid-template-columns: repeat(5, 1fr);
+      }
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .field label {
+      font-size: 11px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .field input, .field select, .field textarea {
+      width: 100%;
+      min-height: 42px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      outline: none;
+    }
+
+    .field input:focus, .field select:focus, .field textarea:focus {
+      border-color: var(--orange);
+    }
+
+    /* SVG Charts */
+    .chart-box {
+      width: 100%;
+      overflow-x: auto;
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 8px;
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 3px;
+      display: inline-block;
+    }
+
+    /* Suggestions */
+    .suggestion-item {
+      background: var(--bg);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+    .suggestion-item:last-child { margin-bottom: 0; }
+    .suggestion-text {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      flex: 1 1 220px;
+    }
+    .suggestion-text strong { font-size: 13px; color: var(--text); }
+    .suggestion-text span { font-size: 12px; color: var(--muted); }
+
+    /* Tables & Badges */
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--bg);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 580px;
+      font-size: 13px;
+    }
+    th, td {
+      padding: 10px 12px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+    th {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      background: rgba(20, 27, 36, 0.9);
+      font-weight: 700;
+    }
+    tr:last-child td { border-bottom: none; }
+    tbody tr:hover td { background: rgba(255, 255, 255, 0.02); }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }
+    .badge-plan { background: var(--blue-soft); color: #7dd3fc; border-color: rgba(0, 194, 255, 0.35); }
+    .badge-done { background: var(--green-soft); color: #86efac; border-color: rgba(34, 197, 94, 0.35); }
+    .badge-adj  { background: var(--amber-soft); color: #fde68a; border-color: rgba(245, 158, 11, 0.35); }
+    .badge-fast { background: var(--purple-soft); color: #d8b4fe; border-color: rgba(168, 85, 247, 0.45); }
+
+    /* Structure blocks & interactive tooltip */
+    .chart-tooltip {
+      margin-top: 6px;
+      min-height: 22px;
+      font-size: 12px;
+      color: var(--blue);
+      font-weight: 600;
+    }
+    .struct-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      margin-top: 8px;
+    }
+    .struct-row {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 6px;
+      padding: 8px;
+      border-radius: 8px;
+      background: var(--card);
+      border-left: 3px solid var(--blue);
+      margin-bottom: 6px;
+      font-size: 12px;
+    }
+    .struct-row.warmup { border-left-color: var(--blue); }
+    .struct-row.active { border-left-color: var(--orange); }
+    .struct-row.recovery { border-left-color: var(--purple); }
+    .struct-row.cooldown { border-left-color: var(--green); }
+    @media (min-width: 640px) {
+      .struct-row { grid-template-columns: 120px 1fr 1fr 1fr; align-items: center; }
+    }
+    .map-wrap {
+      position: relative;
+      width: 100%;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #0d1520;
+      touch-action: manipulation;
+    }
+    .variant-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    @media (min-width: 720px) {
+      .variant-grid { grid-template-columns: repeat(3, 1fr); }
+    }
+    .variant-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      cursor: pointer;
+    }
+    .variant-card.active {
+      border-color: var(--blue);
+      box-shadow: 0 0 0 1px rgba(0, 194, 255, 0.35);
+    }
+
+    /* Leaflet & OpenStreetMap Styles */
+    .osm-layout {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 14px;
+    }
+    @media (min-width: 900px) {
+      .osm-layout {
+        grid-template-columns: 1.55fr 1fr;
+        align-items: start;
+      }
+    }
+    .osm-map-container {
+      position: relative;
+      width: 100%;
+      height: 390px;
+      min-height: 360px;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #0d1520;
+      z-index: 1;
+    }
+    @media (min-width: 760px) {
+      .osm-map-container { height: 500px; }
+    }
+    .osm-loading-placeholder {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 20px;
+      color: var(--muted);
+      font-size: 13px;
+      gap: 8px;
+      background: radial-gradient(circle at center, #141e2b 0%, #0b0f14 100%);
+      z-index: 0;
+    }
+    .osm-status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--muted);
+    }
+    .osm-status-badge.ok { border-color: rgba(34, 197, 94, 0.45); color: #86efac; background: var(--green-soft); }
+    .osm-status-badge.warn { border-color: rgba(245, 158, 11, 0.45); color: #fde68a; background: var(--amber-soft); }
+    .surface-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 6px;
+    }
+    .surface-chip {
+      min-height: 38px;
+      padding: 0 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .surface-chip.active {
+      background: var(--orange-soft);
+      border-color: var(--orange);
+      color: #fff;
+    }
+    .wp-pin {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--orange);
+      color: #0b0f14;
+      font-weight: 800;
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 2px solid #fff;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+    }
+    .wp-pin.start { background: #22c55e; color: #0b0f14; }
+    .wp-pin.end { background: #ef4444; color: #fff; }
+    .osm-fallback-banner {
+      background: rgba(245, 158, 11, 0.14);
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      color: #fde68a;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12px;
+      margin-bottom: 10px;
+    }
+
+    /* Toast / Import Log */
+    #toast-bar {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 60;
+      max-width: 92vw;
+      background: #1f2937;
+      border: 1px solid var(--orange);
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+      display: none;
+    }
+
+    .import-log {
+      margin-top: 10px;
+      background: var(--bg);
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12px;
+      color: #bbf7d0;
+    }
+
+    .drop-zone {
+      border: 2px dashed var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      text-align: center;
+      background: var(--bg);
+    }
+
+    .splits-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    @media (min-width: 560px) {
+      .splits-grid { grid-template-columns: repeat(4, 1fr); }
+    }
+
+    .split-chip {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 6px 8px;
+      font-size: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .split-chip.fast {
+      background: var(--orange-soft);
+      border-color: rgba(249, 115, 22, 0.5);
+      color: #fed7aa;
+    }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(0, 0, 0, 0.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal {
+      width: 100%;
+      max-width: 520px;
+      max-height: 90vh;
+      overflow-y: auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.65);
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .modal-header h3 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 800;
+    }
+
+    .modal-footer {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    .row-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .muted { color: var(--muted); }
+    .text-orange { color: var(--orange); }
+    .text-green { color: var(--green); }
+    .text-blue { color: var(--blue); }
+  </style>
+</head>
+<body>
+
+  <!-- Bandeau de diagnostic discret (visible uniquement en cas d'erreur JS) -->
+  <div id="error-banner"></div>
+
+  <!-- Toast de retour utilisateur -->
+  <div id="toast-bar"></div>
+
+  <!-- En-tête -->
+  <header>
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-icon">TP</div>
+        <div>
+          <h1>TrailPlan <span>FR245</span></h1>
+          <div class="brand-sub" id="header-meta">Mobile &amp; Offline Ready • 0 activité • 1 objectif</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button type="button" class="btn-primary" onclick="openImportModal()">+ Importer CSV / GPX</button>
+        <button type="button" onclick="openNewPlanModal()">+ Nouvel entraînement</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Barre d'onglets horizontale scrollable -->
+  <div class="tabs-wrap">
+    <div class="tabs-inner" id="tabs-bar"></div>
+  </div>
+
+  <!-- Contenu principal -->
+  <main id="main-content"></main>
+
+  <!-- Modale Import CSV / GPX -->
+  <div class="modal-backdrop" id="modal-import">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>Importer Activities.csv ou GPX</h3>
+        <button type="button" class="btn-sm" onclick="closeModal('modal-import')">Fermer</button>
+      </div>
+      <div class="drop-zone">
+        <p style="margin:0 0 10px 0; font-weight:600;">Sélectionne un ou plusieurs fichiers <span class="text-orange">.csv</span> / <span class="text-blue">.gpx</span></p>
+        <input type="file" id="file-input" multiple onchange="handleFileInput(this)" style="width:100%; max-width:300px;" />
+        <p class="muted" style="font-size:12px; margin:8px 0 0 0;">Anti-doublon automatique (même date ±15 min ou même jour + distance ±0,2 km).</p>
+      </div>
+      <div style="margin-top:10px;">
+        <button type="button" class="btn-sm" style="width:100%;" onclick="togglePasteBox()">Coller du texte CSV / GPX</button>
+        <div id="paste-box" style="display:none; margin-top:8px;">
+          <textarea id="paste-input" rows="5" placeholder="Colle ici le contenu brut d'un fichier Activities.csv ou d'une trace .gpx..." style="width:100%; padding:10px; border-radius:10px; border:1px solid var(--border); background:var(--bg); color:var(--text); resize:vertical;"></textarea>
+          <button type="button" class="btn-primary btn-sm" style="margin-top:6px; width:100%;" onclick="importPastedText()">Importer le texte collé</button>
+        </div>
+      </div>
+      <div class="row-actions" style="margin-top:12px;">
+        <button type="button" class="btn-green" style="flex:1;" onclick="loadDemoCSV()">Charger démo (Condat-en-Combraille)</button>
+        <button type="button" class="btn-blue" style="flex:1;" onclick="loadDemoGPX()">Tester import GPX (démo fractionné)</button>
+      </div>
+      <div id="import-log-area"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn-danger btn-sm" onclick="clearAllActivities()">Vider les activités</button>
+        <button type="button" class="btn-primary" onclick="closeModal('modal-import')">Terminé</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modale Réconciliation GPX <-> Entraînement -->
+  <div class="modal-backdrop" id="modal-reconcile">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>Associer ce GPX à un entraînement</h3>
+        <button type="button" class="btn-sm" onclick="closeModal('modal-reconcile')">Fermer</button>
+      </div>
+      <p class="muted" style="margin-top:0; font-size:13px;">Le nom ou le format de ce GPX ne correspond pas clairement à une séance planifiée. Choisis quoi en faire :</p>
+      <div id="reconcile-summary" class="card" style="background:var(--bg); margin-bottom:12px;"></div>
+      <div class="field" style="margin-bottom:12px;">
+        <label for="reconcile-select">Associer à une séance planifiée existante</label>
+        <select id="reconcile-select"></select>
+      </div>
+      <div class="modal-footer" style="justify-content:space-between;">
+        <button type="button" class="btn-danger" onclick="reconcileIgnore()">Ignorer</button>
+        <div class="row-actions">
+          <button type="button" onclick="reconcileKeepFree()">Sortie libre</button>
+          <button type="button" class="btn-primary" onclick="reconcileAssociate()">Associer</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modale Nouvel Entraînement (Plan) -->
+  <div class="modal-backdrop" id="modal-new-plan">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>Nouvel entraînement / Objectif</h3>
+        <button type="button" class="btn-sm" onclick="closeModal('modal-new-plan')">Fermer</button>
+      </div>
+      <div class="field" style="margin-bottom:10px;">
+        <label for="np-name">Nom de l'objectif</label>
+        <input id="np-name" type="text" placeholder="Ex: 10 km Seuil ou Ultra 60 km" />
+      </div>
+      <div class="form-grid" style="grid-template-columns: 1fr 1fr;">
+        <div class="field">
+          <label for="np-dist">Distance cible (km)</label>
+          <input id="np-dist" type="number" min="5" max="200" step="0.5" value="25" />
+        </div>
+        <div class="field">
+          <label for="np-dplus">D+ cible (m)</label>
+          <input id="np-dplus" type="number" min="0" max="15000" step="50" value="800" />
+        </div>
+        <div class="field">
+          <label for="np-date">Date de la course</label>
+          <input id="np-date" type="date" value="2027-06-15" />
+        </div>
+        <div class="field">
+          <label for="np-freq">Séances / semaine</label>
+          <select id="np-freq">
+            <option value="2">2 séances</option>
+            <option value="3" selected>3 séances</option>
+            <option value="4">4 séances</option>
+            <option value="5">5 séances</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" onclick="closeModal('modal-new-plan')">Annuler</button>
+        <button type="button" class="btn-primary" onclick="createNewPlan()">Créer l'onglet</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modale Édition Séance -->
+  <div class="modal-backdrop" id="modal-session">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>Modifier la séance</h3>
+        <button type="button" class="btn-sm" onclick="closeModal('modal-session')">Fermer</button>
+      </div>
+      <input type="hidden" id="es-plan-id" />
+      <input type="hidden" id="es-id" />
+      <div class="field" style="margin-bottom:10px;">
+        <label for="es-title">Titre</label>
+        <input id="es-title" type="text" />
+      </div>
+      <div class="form-grid" style="grid-template-columns: 1fr 1fr;">
+        <div class="field">
+          <label for="es-date">Date</label>
+          <input id="es-date" type="date" />
+        </div>
+        <div class="field">
+          <label for="es-status">Statut</label>
+          <select id="es-status">
+            <option value="Planifiée">Planifiée</option>
+            <option value="Réalisée">Réalisée</option>
+            <option value="À ajuster">À ajuster</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="es-plan-km">Distance prévue (km)</label>
+          <input id="es-plan-km" type="number" step="0.1" />
+        </div>
+        <div class="field">
+          <label for="es-plan-dp">D+ prévu (m)</label>
+          <input id="es-plan-dp" type="number" step="10" />
+        </div>
+        <div class="field">
+          <label for="es-act-km">Distance réalisée (km)</label>
+          <input id="es-act-km" type="number" step="0.01" />
+        </div>
+        <div class="field">
+          <label for="es-act-dp">D+ réalisé (m)</label>
+          <input id="es-act-dp" type="number" step="1" />
+        </div>
+        <div class="field">
+          <label for="es-act-hr">FC moyenne (bpm)</label>
+          <input id="es-act-hr" type="number" step="1" />
+        </div>
+        <div class="field">
+          <label for="es-act-min">Durée réalisée (min)</label>
+          <input id="es-act-min" type="number" step="1" />
+        </div>
+      </div>
+
+      <!-- Structure détaillée de la séance (Warmup / Intervalles / Récupération / Cooldown) -->
+      <div class="struct-card">
+        <div class="muted" style="font-size:11px; font-weight:700; text-transform:uppercase; margin-bottom:8px;">Blocs structurés (pour l'export TCX Forerunner 245)</div>
+        <div class="form-grid" style="grid-template-columns: 1fr 1fr;">
+          <div class="field">
+            <label for="es-wu-min">Échauffement (min)</label>
+            <input id="es-wu-min" type="number" min="0" step="1" />
+          </div>
+          <div class="field">
+            <label for="es-wu-pace">Allure / Zone échauff.</label>
+            <input id="es-wu-pace" type="text" placeholder="6:15-6:45/km (Z2)" />
+          </div>
+          <div class="field">
+            <label for="es-reps">Répétitions</label>
+            <input id="es-reps" type="number" min="1" max="40" step="1" />
+          </div>
+          <div class="field">
+            <label for="es-work-val">Effort (ex: 400 m ou 2 min)</label>
+            <input id="es-work-val" type="text" placeholder="400 m" />
+          </div>
+          <div class="field">
+            <label for="es-work-pace">Allure cible effort</label>
+            <input id="es-work-pace" type="text" placeholder="4:20-4:35/km (Z4)" />
+          </div>
+          <div class="field">
+            <label for="es-rec-val">Récupération (ex: 1 min 30)</label>
+            <input id="es-rec-val" type="text" placeholder="1 min 30 trot 6:45/km" />
+          </div>
+          <div class="field">
+            <label for="es-cd-min">Retour au calme (min)</label>
+            <input id="es-cd-min" type="number" min="0" step="1" />
+          </div>
+          <div class="field">
+            <label for="es-cd-pace">Allure retour au calme</label>
+            <input id="es-cd-pace" type="text" placeholder="6:30/km (Z1-Z2)" />
+          </div>
+        </div>
+      </div>
+
+      <div id="es-splits-container" style="margin-top:10px;"></div>
+      <div class="modal-footer" style="justify-content:space-between;">
+        <div class="row-actions">
+          <button type="button" class="btn-danger btn-sm" onclick="deleteCurrentSession()">Supprimer</button>
+          <button type="button" class="btn-blue btn-sm" onclick="exportCurrentModalTCX()">Exporter TCX</button>
+        </div>
+        <div class="row-actions">
+          <button type="button" onclick="closeModal('modal-session')">Annuler</button>
+          <button type="button" class="btn-primary" onclick="saveCurrentSession()">Enregistrer</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      // =========================================================================
+      // 1. DIAGNOSTIC ERREURS JS (pour ne jamais avoir d'écran silencieux)
+      // =========================================================================
+      window.onerror = function (msg, url, line, col) {
+        var b = document.getElementById("error-banner");
+        if (b) {
+          b.style.display = "block";
+          b.textContent = "Erreur JS détectée : " + msg + (line ? " (ligne " + line + ")" : "");
+        }
+        return false;
+      };
+
+      // =========================================================================
+      // 2. SAFE STORAGE (localStorage protégé + fallback mémoire)
+      // =========================================================================
+      var memStore = {};
+      var safeStorage = {
+        get: function (key) {
+          try {
+            return window.localStorage.getItem(key);
+          } catch (e) {
+            return memStore.hasOwnProperty(key) ? memStore[key] : null;
+          }
+        },
+        set: function (key, val) {
+          try {
+            window.localStorage.setItem(key, val);
+          } catch (e) {
+            memStore[key] = String(val);
+          }
+        }
+      };
+
+      var STORAGE_KEY = "trailplan_fr245_offline_v1";
+
+      // =========================================================================
+      // 3. ÉTAT INITIAL
+      // =========================================================================
+      var state = {
+        activeTab: "general",
+        activities: [],
+        plans: [],
+        expandedSessions: {},
+        loop: {
+          centerLat: 47.1844,
+          centerLon: -1.5200,
+          distKm: 12,
+          targetDp: 200,
+          profile: "vallonne",
+          dir: "cw",
+          selectedVariant: 0,
+          variants: [],
+          // Nouvel état OpenStreetMap
+          layer: "osm",
+          mode: "loop", // "loop" | "p2p"
+          surface: "sentier", // "route" | "gravier" | "sentier" | "mixte" | "technique"
+          linkedSession: "", // "planId||sessionId" ou ""
+          waypoints: [], // [{lat, lon}]
+          routeCoords: [], // [{lat, lon, ele}]
+          routeDistKm: 0,
+          routeDplus: 0,
+          routeDminus: 0,
+          routeMinEle: 0,
+          routeMaxEle: 0,
+          routeSource: "direct", // "osrm" | "direct"
+          eleSource: "estime", // "open-meteo" | "estime"
+          autoVariants: []
+        }
+      };
+
+      var osmMap = null;
+      var osmTileLayer = null;
+      var osmRouteLine = null;
+      var osmMarkersLayer = null;
+      var osmAltLayers = null;
+      var osmIsReady = false;
+      var osmErrorMsg = "";
+      var osmMovingWaypointIdx = null;
+      var reconcileQueue = [];
+      var toastTimer = null;
+
+      function defaultStructure(type, plannedKm) {
+        if (type === "Seuil") {
+          return {
+            warmupMin: 15, warmupPace: "6:15–6:45/km (Z2)",
+            reps: 6, workLabel: "2 min", workSec: 120, workPace: "4:25–4:40/km (Z4)",
+            recLabel: "1 min 30 trot 6:45/km", recSec: 90,
+            cooldownMin: 10, cooldownPace: "6:30/km (Z1-Z2)"
+          };
+        }
+        if (type === "D+") {
+          return {
+            warmupMin: 15, warmupPace: "6:20–6:50/km (Z2)",
+            reps: 8, workLabel: "45 s côte", workSec: 45, workPace: "Effort dynamique (Z4)",
+            recLabel: "Descente trot 1 min 15", recSec: 75,
+            cooldownMin: 10, cooldownPace: "6:40/km (Z1)"
+          };
+        }
+        if (type === "SL") {
+          return {
+            warmupMin: 20, warmupPace: "6:30–7:00/km (Z2)",
+            reps: 1, workLabel: Math.max(8, Math.round((plannedKm || 20) - 5)) + " km", workSec: Math.max(30, Math.round((plannedKm || 20) * 5)) * 60, workPace: "5:50–6:20/km (Z2-Z3)",
+            recLabel: "Hydratation 500 ml/h + 30–45 g glucides/h", recSec: 0,
+            cooldownMin: 10, cooldownPace: "7:00/km (Z1)"
+          };
+        }
+        return {
+          warmupMin: 10, warmupPace: "6:30–7:00/km (Z1-Z2)",
+          reps: 1, workLabel: Math.max(4, Math.round((plannedKm || 8) - 2)) + " km", workSec: Math.max(20, Math.round((plannedKm || 8) * 5.2)) * 60, workPace: "6:00–6:30/km (Z2)",
+          recLabel: "Aisance respiratoire", recSec: 0,
+          cooldownMin: 8, cooldownPace: "6:50/km (Z1)"
+        };
+      }
+
+      function defaultPlans() {
+        return [
+          {
+            id: "plan-trail-42",
+            name: "Trail 42 km — Printemps 2027",
+            distanceKm: 42,
+            dplusM: 1500,
+            raceDate: "2027-04-25",
+            sessionsPerWeek: 4,
+            sessions: [
+              { id: "s1", date: "2026-12-20", week: 1, title: "Endurance vallonnée", type: "EF", status: "Planifiée", plannedKm: 9, plannedDp: 120, actualKm: 0, actualDp: 0, actualMin: 0, avgHR: 0, splits: [], structure: defaultStructure("EF", 9) },
+              { id: "s2", date: "2026-12-22", week: 1, title: "Endurance active côtes", type: "D+", status: "Planifiée", plannedKm: 15, plannedDp: 220, actualKm: 0, actualDp: 0, actualMin: 0, avgHR: 0, splits: [], structure: defaultStructure("D+", 15) },
+              { id: "s3", date: "2026-12-25", week: 1, title: "Sortie longue Trail", type: "SL", status: "Planifiée", plannedKm: 28, plannedDp: 600, actualKm: 0, actualDp: 0, actualMin: 0, avgHR: 0, splits: [], structure: defaultStructure("SL", 28) },
+              { id: "s4", date: "2026-12-30", week: 2, title: "Footing récupération", type: "EF", status: "Planifiée", plannedKm: 10, plannedDp: 100, actualKm: 0, actualDp: 0, actualMin: 0, avgHR: 0, splits: [], structure: defaultStructure("EF", 10) },
+              { id: "s5", date: "2027-01-02", week: 2, title: "Seuil / Côtes courtes", type: "Seuil", status: "Planifiée", plannedKm: 12, plannedDp: 250, actualKm: 0, actualDp: 0, actualMin: 0, avgHR: 0, splits: [], structure: defaultStructure("Seuil", 12) },
+              { id: "s6", date: "2027-01-05", week: 2, title: "Sortie longue progressive", type: "SL", status: "Planifiée", plannedKm: 24, plannedDp: 550, actualKm: 0, actualDp: 0, actualMin: 0, avgHR: 0, splits: [], structure: defaultStructure("SL", 24) },
+              { id: "s7", date: "2027-01-10", week: 3, title: "Endurance fondamentale", type: "EF", status: "Planifiée", plannedKm: 11, plannedDp: 150, actualKm: 0, actualDp: 0, actualMin: 0, avgHR: 0, splits: [], structure: defaultStructure("EF", 11) },
+              { id: "s8", date: "2027-01-13", week: 3, title: "Répétitions en côte", type: "D+", status: "Planifiée", plannedKm: 14, plannedDp: 420, actualKm: 0, actualDp: 0, actualMin: 0, avgHR: 0, splits: [], structure: defaultStructure("D+", 14) }
+            ]
+          }
+        ];
+      }
+
+      function saveState() {
+        try {
+          safeStorage.set(STORAGE_KEY, JSON.stringify(state));
+        } catch (e) {}
+      }
+
+      function loadState() {
+        var raw = safeStorage.get(STORAGE_KEY);
+        if (raw) {
+          try {
+            var parsed = JSON.parse(raw);
+            if (parsed && Array.isArray(parsed.plans) && parsed.plans.length > 0) {
+              state.activeTab = parsed.activeTab || "general";
+              state.activities = Array.isArray(parsed.activities) ? parsed.activities : [];
+              state.plans = parsed.plans;
+              state.expandedSessions = parsed.expandedSessions || {};
+              if (parsed.loop) state.loop = Object.assign(state.loop, parsed.loop);
+              return;
+            }
+          } catch (e) {}
+        }
+        state.plans = defaultPlans();
+        state.activities = [];
+        state.activeTab = "general";
+      }
+
+      // =========================================================================
+      // 4. UTILITAIRES DE BASE (restaurés)
+      // =========================================================================
+      function escHtml(str) {
+        return String(str == null ? "" : str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function normText(str) {
+        return String(str || "")
+          .toLowerCase()
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .replace(/[^a-z0-9\s-]/g, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+      }
+
+      function fmtDateFR(isoDate) {
+        if (!isoDate) return "—";
+        var s = String(isoDate).slice(0, 10);
+        var p = s.split("-");
+        if (p.length !== 3) return s;
+        return p[2] + "/" + p[1];
+      }
+
+      function parseNum(v) {
+        if (typeof v === "number") return isNaN(v) ? 0 : v;
+        var s = String(v || "").replace(/\s/g, "").replace(",", ".");
+        var n = parseFloat(s);
+        return isNaN(n) ? 0 : n;
+      }
+
+      function haversineMeters(lat1, lon1, lat2, lon2) {
+        var R = 6371000;
+        var dLat = ((lat2 - lat1) * Math.PI) / 180;
+        var dLon = ((lon2 - lon1) * Math.PI) / 180;
+        var a =
+          Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          Math.cos((lat1 * Math.PI) / 180) *
+            Math.cos((lat2 * Math.PI) / 180) *
+            Math.sin(dLon / 2) *
+            Math.sin(dLon / 2);
+        return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      }
+
+      function showToast(msg) {
+        var el = document.getElementById("toast-bar");
+        if (!el) return;
+        el.textContent = msg;
+        el.style.display = "block";
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          el.style.display = "none";
+        }, 3200);
+      }
+
+      function downloadFile(filename, content, mime) {
+        try {
+          var blob = new Blob([content], { type: mime || "text/plain;charset=utf-8" });
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement("a");
+          a.href = url;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+          showToast("Téléchargement : " + filename);
+        } catch (e) {
+          showToast("Impossible de télécharger le fichier.");
+        }
+      }
+
+      function renderLineChartSVG(labels, series, tipId, unit) {
+        var w = 460, h = 165, padL = 38, padR = 14, padT = 14, padB = 26;
+        var pw = w - padL - padR, ph = h - padT - padB;
+        var allVals = [];
+        series.forEach(function (s) { (s.data || []).forEach(function (v) { allVals.push(Number(v) || 0); }); });
+        var minV = allVals.length ? Math.min.apply(null, allVals) : 0;
+        var maxV = allVals.length ? Math.max.apply(null, allVals) : 10;
+        if (minV === maxV) { minV = Math.max(0, minV - 1); maxV = maxV + 1; }
+        var n = Math.max(1, labels.length);
+        function xAt(i) { return padL + (n === 1 ? pw / 2 : (i / (n - 1)) * pw); }
+        function yAt(v) { return padT + ph - ((v - minV) / (maxV - minV)) * ph; }
+
+        var svg = '<svg viewBox="0 0 ' + w + ' ' + h + '" style="width:100%; height:auto; display:block;">';
+        // Grid lines
+        for (var g = 0; g <= 3; g++) {
+          var gv = minV + ((maxV - minV) * g) / 3;
+          var gy = yAt(gv);
+          svg += '<line x1="' + padL + '" y1="' + gy.toFixed(1) + '" x2="' + (w - padR) + '" y2="' + gy.toFixed(1) + '" stroke="#263140" stroke-width="1" />';
+          svg += '<text x="' + (padL - 6) + '" y="' + (gy + 3).toFixed(1) + '" text-anchor="end" fill="#8b9bb0" font-size="9">' + Math.round(gv * 10) / 10 + '</text>';
+        }
+        // X labels
+        var stepLbl = Math.max(1, Math.ceil(n / 6));
+        for (var i = 0; i < n; i++) {
+          if (i % stepLbl === 0 || i === n - 1) {
+            svg += '<text x="' + xAt(i).toFixed(1) + '" y="' + (h - 6) + '" text-anchor="middle" fill="#8b9bb0" font-size="9">' + escHtml(labels[i]) + '</text>';
+          }
+        }
+        // Lines & points
+        series.forEach(function (s) {
+          var pts = (s.data || []).map(function (v, idx) {
+            return xAt(idx).toFixed(1) + "," + yAt(Number(v) || 0).toFixed(1);
+          }).join(" ");
+          if (pts) {
+            svg += '<polyline fill="none" stroke="' + s.color + '" stroke-width="2.2" points="' + pts + '" />';
+            (s.data || []).forEach(function (v, idx) {
+              var msg = escHtml(s.name + " (" + labels[idx] + ") : " + v + (unit ? " " + unit : ""));
+              svg += '<circle cx="' + xAt(idx).toFixed(1) + '" cy="' + yAt(Number(v) || 0).toFixed(1) + '" r="3.5" fill="' + s.color + '" style="cursor:pointer;" onclick="document.getElementById(\'' + tipId + '\').textContent=\'' + msg + '\'" />';
+            });
+          }
+        });
+        svg += '</svg><div id="' + tipId + '" class="chart-tooltip"></div>';
+        return svg;
+      }
+
+      function buildSuggestions(plan) {
+        var out = [];
+        var planned = plan.sessions.filter(function (s) { return s.status !== "Réalisée"; });
+        if (planned.length > 0) {
+          var next = planned[0];
+          out.push({
+            title: "Alléger la prochaine séance (" + next.title + ")",
+            desc: "Réduit la distance prévue de 10% pour absorber la charge ou la fatigue.",
+            targetId: next.id,
+            factor: 0.9
+          });
+          out.push({
+            title: "Renforcer la prochaine séance (" + next.title + ")",
+            desc: "Augmente le volume prévu de 10% si tu es bien reposé.",
+            targetId: next.id,
+            factor: 1.1
+          });
+        } else {
+          out.push({
+            title: "Plan complet",
+            desc: "Toutes les séances sont réalisées. Ajoute une nouvelle séance si tu veux prolonger le cycle.",
+            targetId: "",
+            factor: 1
+          });
+        }
+        return out;
+      }
+
+      window.switchTab = function (tabId) {
+        state.activeTab = tabId;
+        saveState();
+        renderAll();
+      };
+
+      window.openImportModal = function () {
+        document.getElementById("modal-import").classList.add("open");
+      };
+
+      window.openNewPlanModal = function () {
+        document.getElementById("modal-new-plan").classList.add("open");
+      };
+
+      window.closeModal = function (id) {
+        var el = document.getElementById(id);
+        if (el) el.classList.remove("open");
+      };
+
+      window.togglePasteBox = function () {
+        var box = document.getElementById("paste-box");
+        if (box) box.style.display = box.style.display === "none" ? "block" : "none";
+      };
+
+      window.loadDemoCSV = function () {
+        state.activities = [
+          { id: "d1", date: "2026-12-25", title: "Condat-en-Combraille Trail", distanceKm: 32.42, dplusM: 679, durationMin: 213, avgHR: 137, hasGPX: false, splits: [] },
+          { id: "d2", date: "2026-12-22", title: "Condat-en-Combraille Course à pied", distanceKm: 16.22, dplusM: 241, durationMin: 92, avgHR: 147, hasGPX: false, splits: [] },
+          { id: "d3", date: "2026-12-20", title: "Condat-en-Combraille Course à pied", distanceKm: 8.75, dplusM: 122, durationMin: 46, avgHR: 144, hasGPX: false, splits: [] }
+        ];
+        saveState();
+        renderAll();
+        showToast("Données de démo (Condat-en-Combraille) chargées.");
+      };
+
+      window.loadDemoGPX = function () {
+        state.activities.unshift({
+          id: "gpx-demo-" + Date.now(),
+          date: "2026-12-06",
+          title: "Fractionné Forget (démo GPX)",
+          distanceKm: 7.19,
+          dplusM: 29,
+          durationMin: 40,
+          avgHR: 144,
+          hasGPX: true,
+          splits: []
+        });
+        saveState();
+        renderAll();
+        showToast("GPX de démo importé.");
+      };
+
+      window.clearAllActivities = function () {
+        state.activities = [];
+        saveState();
+        renderAll();
+        showToast("Activités vidées.");
+      };
+
+      window.toggleSessionDetail = function (sid) {
+        state.expandedSessions[sid] = !state.expandedSessions[sid];
+        saveState();
+        renderAll();
+      };
+
+      window.applyAdaptiveSuggestion = function (planId, targetId, factor) {
+        var plan = state.plans.find(function (p) { return p.id === planId; });
+        if (!plan || !targetId) return;
+        var sess = plan.sessions.find(function (s) { return s.id === targetId; });
+        if (!sess) return;
+        sess.plannedKm = Math.max(2, Math.round(sess.plannedKm * factor * 10) / 10);
+        sess.plannedDp = Math.max(0, Math.round(sess.plannedDp * factor));
+        saveState();
+        renderAll();
+        showToast("Séance ajustée : " + sess.plannedKm + " km / " + sess.plannedDp + " m D+.");
+      };
+
+      window.createNewPlan = function () {
+        var name = (document.getElementById("np-name").value || "").trim() || "Nouvel objectif";
+        var dist = parseNum(document.getElementById("np-dist").value) || 25;
+        var dp = parseNum(document.getElementById("np-dplus").value) || 800;
+        var date = document.getElementById("np-date").value || "2027-06-15";
+        var freq = parseInt(document.getElementById("np-freq").value, 10) || 3;
+        var id = "plan-" + Date.now();
+        state.plans.push({
+          id: id,
+          name: name,
+          distanceKm: dist,
+          dplusM: dp,
+          raceDate: date,
+          sessionsPerWeek: freq,
+          sessions: [
+            { id: "s-" + Date.now() + "-1", date: "2027-01-05", week: 1, title: "Endurance fondamentale", type: "EF", status: "Planifiée", plannedKm: Math.round(dist * 0.35), plannedDp: Math.round(dp * 0.25), actualKm: 0, actualDp: 0, actualMin: 0, avgHR: 0, splits: [], structure: defaultStructure("EF", dist * 0.35) },
+            { id: "s-" + Date.now() + "-2", date: "2027-01-08", week: 1, title: "Seuil / Côtes", type: "Seuil", status: "Planifiée", plannedKm: Math.round(dist * 0.4), plannedDp: Math.round(dp * 0.4), actualKm: 0, actualDp: 0, actualMin: 0, avgHR: 0, splits: [], structure: defaultStructure("Seuil", dist * 0.4) }
+          ]
+        });
+        state.activeTab = id;
+        saveState();
+        closeModal("modal-new-plan");
+        renderAll();
+        showToast("Onglet créé : " + name);
+      };
+
+      window.updatePlanParam = function (planId, key, val) {
+        var plan = state.plans.find(function (p) { return p.id === planId; });
+        if (!plan) return;
+        plan[key] = (key === "distanceKm" || key === "dplusM" || key === "sessionsPerWeek") ? parseNum(val) : val;
+        saveState();
+        renderTabs();
+      };
+
+      window.deletePlan = function (planId) {
+        if (state.plans.length <= 1) { showToast("Garde au moins un objectif."); return; }
+        state.plans = state.plans.filter(function (p) { return p.id !== planId; });
+        state.activeTab = "general";
+        saveState();
+        renderAll();
+        showToast("Objectif supprimé.");
+      };
+
+      window.addSessionToPlan = function (planId) {
+        var plan = state.plans.find(function (p) { return p.id === planId; });
+        if (!plan) return;
+        var nextWeek = plan.sessions.length ? plan.sessions[plan.sessions.length - 1].week : 1;
+        plan.sessions.push({
+          id: "s-" + Date.now(),
+          date: new Date().toISOString().slice(0, 10),
+          week: nextWeek,
+          title: "Nouvelle séance",
+          type: "EF",
+          status: "Planifiée",
+          plannedKm: 10,
+          plannedDp: 150,
+          actualKm: 0,
+          actualDp: 0,
+          actualMin: 0,
+          avgHR: 0,
+          splits: [],
+          structure: defaultStructure("EF", 10)
+        });
+        saveState();
+        renderAll();
+        showToast("Séance ajoutée.");
+      };
+
+      window.openSessionModal = function (planId, sid) {
+        var plan = state.plans.find(function (p) { return p.id === planId; });
+        if (!plan) return;
+        var s = plan.sessions.find(function (x) { return x.id === sid; });
+        if (!s) return;
+        if (!s.structure) s.structure = defaultStructure(s.type, s.plannedKm);
+        document.getElementById("es-plan-id").value = planId;
+        document.getElementById("es-id").value = sid;
+        document.getElementById("es-title").value = s.title || "";
+        document.getElementById("es-date").value = s.date || "";
+        document.getElementById("es-status").value = s.status || "Planifiée";
+        document.getElementById("es-plan-km").value = s.plannedKm || 0;
+        document.getElementById("es-plan-dp").value = s.plannedDp || 0;
+        document.getElementById("es-act-km").value = s.actualKm || 0;
+        document.getElementById("es-act-dp").value = s.actualDp || 0;
+        document.getElementById("es-act-hr").value = s.avgHR || 0;
+        document.getElementById("es-act-min").value = s.actualMin || 0;
+        document.getElementById("es-wu-min").value = s.structure.warmupMin || 10;
+        document.getElementById("es-wu-pace").value = s.structure.warmupPace || "";
+        document.getElementById("es-reps").value = s.structure.reps || 1;
+        document.getElementById("es-work-val").value = s.structure.workLabel || "";
+        document.getElementById("es-work-pace").value = s.structure.workPace || "";
+        document.getElementById("es-rec-val").value = s.structure.recLabel || "";
+        document.getElementById("es-cd-min").value = s.structure.cooldownMin || 10;
+        document.getElementById("es-cd-pace").value = s.structure.cooldownPace || "";
+        document.getElementById("modal-session").classList.add("open");
+      };
+
+      window.saveCurrentSession = function () {
+        var planId = document.getElementById("es-plan-id").value;
+        var sid = document.getElementById("es-id").value;
+        var plan = state.plans.find(function (p) { return p.id === planId; });
+        if (!plan) return;
+        var s = plan.sessions.find(function (x) { return x.id === sid; });
+        if (!s) return;
+        s.title = document.getElementById("es-title").value || s.title;
+        s.date = document.getElementById("es-date").value || s.date;
+        s.status = document.getElementById("es-status").value || s.status;
+        s.plannedKm = parseNum(document.getElementById("es-plan-km").value);
+        s.plannedDp = parseNum(document.getElementById("es-plan-dp").value);
+        s.actualKm = parseNum(document.getElementById("es-act-km").value);
+        s.actualDp = parseNum(document.getElementById("es-act-dp").value);
+        s.avgHR = parseNum(document.getElementById("es-act-hr").value);
+        s.actualMin = parseNum(document.getElementById("es-act-min").value);
+        s.structure = {
+          warmupMin: parseNum(document.getElementById("es-wu-min").value),
+          warmupPace: document.getElementById("es-wu-pace").value,
+          reps: Math.max(1, parseNum(document.getElementById("es-reps").value)),
+          workLabel: document.getElementById("es-work-val").value,
+          workSec: (s.structure && s.structure.workSec) || 120,
+          workPace: document.getElementById("es-work-pace").value,
+          recLabel: document.getElementById("es-rec-val").value,
+          recSec: (s.structure && s.structure.recSec) || 90,
+          cooldownMin: parseNum(document.getElementById("es-cd-min").value),
+          cooldownPace: document.getElementById("es-cd-pace").value
+        };
+        saveState();
+        closeModal("modal-session");
+        renderAll();
+        showToast("Séance enregistrée.");
+      };
+
+      window.deleteCurrentSession = function () {
+        var planId = document.getElementById("es-plan-id").value;
+        var sid = document.getElementById("es-id").value;
+        var plan = state.plans.find(function (p) { return p.id === planId; });
+        if (!plan) return;
+        plan.sessions = plan.sessions.filter(function (x) { return x.id !== sid; });
+        saveState();
+        closeModal("modal-session");
+        renderAll();
+        showToast("Séance supprimée.");
+      };
+
+      window.exportSingleSessionTCX = function (planId, sid) {
+        var plan = state.plans.find(function (p) { return p.id === planId; });
+        if (!plan) return;
+        var s = plan.sessions.find(function (x) { return x.id === sid; });
+        if (!s) return;
+        var xml = '<?xml version="1.0" encoding="UTF-8"?>\n' +
+          '<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">\n' +
+          '  <Workouts><Workout Sport="Running"><Name>' + escHtml(s.title) + '</Name></Workout></Workouts>\n' +
+          '</TrainingCenterDatabase>';
+        downloadFile(normText(s.title).replace(/\s+/g, "_") + ".tcx", xml, "application/vnd.garmin.tcx+xml");
+      };
+
+      window.exportCurrentModalTCX = function () {
+        window.exportSingleSessionTCX(
+          document.getElementById("es-plan-id").value,
+          document.getElementById("es-id").value
+        );
+      };
+
+      window.exportPlanTCX = function (planId) {
+        var plan = state.plans.find(function (p) { return p.id === planId; });
+        if (!plan) return;
+        var workouts = plan.sessions.filter(function (s) { return s.status !== "Réalisée"; }).map(function (s) {
+          return '    <Workout Sport="Running"><Name>' + escHtml(s.date + " " + s.title) + '</Name></Workout>';
+        }).join("\n");
+        var xml = '<?xml version="1.0" encoding="UTF-8"?>\n' +
+          '<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">\n' +
+          '  <Workouts>\n' + workouts + '\n  </Workouts>\n</TrainingCenterDatabase>';
+        downloadFile(normText(plan.name).replace(/\s+/g, "_") + ".tcx", xml, "application/vnd.garmin.tcx+xml");
+      };
+
+      window.exportPlanJSON = function (planId) {
+        var plan = state.plans.find(function (p) { return p.id === planId; });
+        if (!plan) return;
+        downloadFile(normText(plan.name).replace(/\s+/g, "_") + ".json", JSON.stringify(plan, null, 2), "application/json");
+      };
+
+      window.exportPlanCSV = function (planId) {
+        var plan = state.plans.find(function (p) { return p.id === planId; });
+        if (!plan) return;
+        var lines = ["Date,Semaine,Titre,Statut,Prevu_km,Prevu_D+,Realise_km,Realise_D+,FC_moy"];
+        plan.sessions.forEach(function (s) {
+          lines.push([s.date, s.week, '"' + String(s.title).replace(/"/g, '""') + '"', s.status, s.plannedKm, s.plannedDp, s.actualKm, s.actualDp, s.avgHR].join(","));
+        });
+        downloadFile(normText(plan.name).replace(/\s+/g, "_") + ".csv", lines.join("\n"), "text/csv;charset=utf-8");
+      };
+
+      window.handleFileInput = function (input) {
+        if (!input || !input.files || !input.files.length) return;
+        var files = Array.prototype.slice.call(input.files);
+        var summary = { added: 0, merged: 0, dupes: 0, matchedSessions: 0, errors: 0, names: [] };
+        var pending = files.length;
+
+        function finalizeOne() {
+          pending -= 1;
+          if (pending > 0) return;
+          saveState();
+          renderAll();
+          var logEl = document.getElementById("import-log-area");
+          if (logEl) {
+            logEl.innerHTML =
+              '<div class="import-log">' +
+                '<strong>Import terminé</strong> (' + escHtml(summary.names.join(", ")) + ')<br>' +
+                'Ajoutées : <strong>' + summary.added + '</strong> • ' +
+                'Fusionnées/enrichies : <strong>' + summary.merged + '</strong> • ' +
+                'Doublons ignorés : <strong>' + summary.dupes + '</strong> • ' +
+                'Séances liées : <strong>' + summary.matchedSessions + '</strong>' +
+                (summary.errors ? ' • <span style="color:#fca5a5;">Erreurs : ' + summary.errors + '</span>' : '') +
+              '</div>';
+          }
+          showToast(
+            "Import : +" + summary.added + " ajoutée(s), " +
+            summary.merged + " fusionnée(s), " + summary.dupes + " doublon(s)."
+          );
+        }
+
+        files.forEach(function (file) {
+          summary.names.push(file.name);
+          var reader = new FileReader();
+          reader.onload = function (ev) {
+            try {
+              var text = String((ev && ev.target && ev.target.result) || "");
+              var res = ingestActivityText(text, file.name);
+              summary.added += res.added;
+              summary.merged += res.merged;
+              summary.dupes += res.dupes;
+              summary.matchedSessions += res.matchedSessions;
+            } catch (err) {
+              summary.errors += 1;
+            }
+            finalizeOne();
+          };
+          reader.onerror = function () {
+            summary.errors += 1;
+            finalizeOne();
+          };
+          reader.readAsText(file, "UTF-8");
+        });
+        input.value = "";
+      };
+
+      window.importPastedText = function () {
+        var txt = (document.getElementById("paste-input").value || "").trim();
+        if (!txt) { showToast("Colle du texte CSV ou GPX avant d'importer."); return; }
+        try {
+          var res = ingestActivityText(txt, "collage.csv");
+          saveState();
+          renderAll();
+          var logEl = document.getElementById("import-log-area");
+          if (logEl) {
+            logEl.innerHTML =
+              '<div class="import-log">Collage importé : +' + res.added + ' ajoutée(s), ' +
+              res.merged + ' fusionnée(s), ' + res.dupes + ' doublon(s).</div>';
+          }
+          showToast("Texte importé (" + res.added + " ajoutée(s)).");
+        } catch (e) {
+          showToast("Format CSV / GPX non reconnu.");
+        }
+      };
+
+      function splitCSVLine(line, delim) {
+        var out = [], cur = "", inQ = false;
+        for (var i = 0; i < line.length; i++) {
+          var ch = line[i];
+          if (ch === '"') {
+            if (inQ && line[i + 1] === '"') { cur += '"'; i++; }
+            else inQ = !inQ;
+          } else if (ch === delim && !inQ) {
+            out.push(cur.trim());
+            cur = "";
+          } else {
+            cur += ch;
+          }
+        }
+        out.push(cur.trim());
+        return out;
+      }
+
+      function parseDurationMin(val) {
+        if (!val) return 0;
+        var s = String(val).trim();
+        var parts = s.split(":");
+        if (parts.length === 3) {
+          return Math.round((parseNum(parts[0]) * 60) + parseNum(parts[1]) + (parseNum(parts[2]) / 60));
+        }
+        if (parts.length === 2) {
+          return Math.round(parseNum(parts[0]) + (parseNum(parts[1]) / 60));
+        }
+        return Math.round(parseNum(s));
+      }
+
+      function parseGarminCSV(text) {
+        var lines = String(text || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n").filter(function (l) { return l.trim().length > 0; });
+        if (lines.length < 2) return [];
+        var delim = lines[0].indexOf(";") > lines[0].indexOf(",") ? ";" : ",";
+        var headers = splitCSVLine(lines[0], delim).map(function (h) { return normText(h); });
+        function findCol(candidates) {
+          for (var i = 0; i < candidates.length; i++) {
+            var idx = headers.indexOf(normText(candidates[i]));
+            if (idx !== -1) return idx;
+          }
+          return -1;
+        }
+        var cType = findCol(["type d'activite", "activity type", "type"]);
+        var cDate = findCol(["date", "start time"]);
+        var cTitle = findCol(["titre", "title", "name"]);
+        var cDist = findCol(["distance"]);
+        var cDur = findCol(["duree", "duration", "temps de deplacement"]);
+        var cHR = findCol(["frequence cardiaque moyenne", "avg hr", "average hr"]);
+        var cDP = findCol(["ascension totale", "total ascent", "elevation gain"]);
+
+        var items = [];
+        for (var r = 1; r < lines.length; r++) {
+          var cols = splitCSVLine(lines[r], delim);
+          var rawDate = cDate >= 0 ? cols[cDate] : "";
+          var dateIso = rawDate.slice(0, 10) || new Date().toISOString().slice(0, 10);
+          var title = (cTitle >= 0 && cols[cTitle]) ? cols[cTitle] : ((cType >= 0 && cols[cType]) || "Activité Garmin");
+          var distKm = cDist >= 0 ? parseNum(cols[cDist]) : 0;
+          var dpM = cDP >= 0 ? parseNum(cols[cDP]) : 0;
+          var durMin = cDur >= 0 ? parseDurationMin(cols[cDur]) : 0;
+          var avgHR = cHR >= 0 ? Math.round(parseNum(cols[cHR])) : 0;
+          if (!distKm && !durMin && !rawDate) continue;
+          items.push({
+            id: "csv-" + dateIso + "-" + r + "-" + Math.round(distKm * 100),
+            date: dateIso,
+            rawDate: rawDate,
+            title: title,
+            type: cType >= 0 ? cols[cType] : "Course à pied",
+            distanceKm: Math.round(distKm * 100) / 100,
+            dplusM: Math.round(dpM),
+            durationMin: durMin,
+            avgHR: avgHR,
+            hasGPX: false,
+            splits: []
+          });
+        }
+        return items;
+      }
+
+      function parseGPXText(text, fileName) {
+        var parser = new DOMParser();
+        var doc = parser.parseFromString(text, "application/xml");
+        var trkpts = doc.getElementsByTagName("trkpt");
+        if (!trkpts || trkpts.length === 0) return [];
+        var nameEl = doc.getElementsByTagName("name")[0];
+        var title = (nameEl && nameEl.textContent && nameEl.textContent.trim()) || fileName.replace(/\.gpx$/i, "");
+        var timeEl = doc.getElementsByTagName("time")[0];
+        var dateIso = (timeEl && timeEl.textContent ? timeEl.textContent.slice(0, 10) : new Date().toISOString().slice(0, 10));
+
+        var distM = 0, dp = 0, prevLat = null, prevLon = null, prevEle = null, hrSum = 0, hrCount = 0;
+        var firstMs = null, lastMs = null;
+        for (var i = 0; i < trkpts.length; i++) {
+          var pt = trkpts[i];
+          var lat = parseNum(pt.getAttribute("lat"));
+          var lon = parseNum(pt.getAttribute("lon"));
+          if (prevLat !== null) distM += haversineMeters(prevLat, prevLon, lat, lon);
+          prevLat = lat; prevLon = lon;
+
+          var eleNode = pt.getElementsByTagName("ele")[0];
+          if (eleNode) {
+            var ele = parseNum(eleNode.textContent);
+            if (prevEle !== null && ele - prevEle > 2) dp += (ele - prevEle);
+            prevEle = ele;
+          }
+          var tNode = pt.getElementsByTagName("time")[0];
+          if (tNode && tNode.textContent) {
+            var ms = Date.parse(tNode.textContent);
+            if (!isNaN(ms)) {
+              if (firstMs === null) firstMs = ms;
+              lastMs = ms;
+            }
+          }
+          var hrNode = pt.getElementsByTagName("gpxtpx:hr")[0] || pt.getElementsByTagName("ns3:hr")[0] || pt.getElementsByTagName("hr")[0];
+          if (hrNode) {
+            var hr = parseNum(hrNode.textContent);
+            if (hr > 30 && hr < 240) { hrSum += hr; hrCount++; }
+          }
+        }
+        var durMin = (firstMs !== null && lastMs !== null && lastMs > firstMs) ? Math.round((lastMs - firstMs) / 60000) : 0;
+        return [{
+          id: "gpx-" + Date.now() + "-" + Math.floor(Math.random() * 1000),
+          date: dateIso,
+          rawDate: dateIso,
+          title: title,
+          type: "GPX",
+          distanceKm: Math.round((distM / 1000) * 100) / 100,
+          dplusM: Math.round(dp),
+          durationMin: durMin,
+          avgHR: hrCount ? Math.round(hrSum / hrCount) : 0,
+          hasGPX: true,
+          splits: []
+        }];
+      }
+
+      function matchActivitiesToPlans(incomingList) {
+        var matched = 0;
+        incomingList.forEach(function (act) {
+          var actNorm = normText(act.title);
+          state.plans.forEach(function (plan) {
+            plan.sessions.forEach(function (sess) {
+              if (sess.status === "Réalisée") return;
+              var sameDay = sess.date === act.date;
+              var titleMatch = actNorm && normText(sess.title) &&
+                (actNorm.indexOf(normText(sess.title).split(" ")[0]) !== -1 || normText(sess.title).indexOf(actNorm.split(" ")[0]) !== -1);
+              var distClose = act.distanceKm > 0 && Math.abs(act.distanceKm - (sess.plannedKm || 0)) <= Math.max(2.5, (sess.plannedKm || 0) * 0.25);
+              if (sameDay || (titleMatch && distClose)) {
+                sess.status = "Réalisée";
+                sess.actualKm = act.distanceKm || sess.plannedKm;
+                sess.actualDp = act.dplusM || sess.plannedDp;
+                sess.actualMin = act.durationMin || sess.actualMin;
+                sess.avgHR = act.avgHR || sess.avgHR;
+                matched++;
+              }
+            });
+          });
+        });
+        return matched;
+      }
+
+      function ingestActivityText(text, fileName) {
+        var isGPX = /\.gpx$/i.test(fileName) || /^\s*(<\?xml|<gpx)/i.test(text);
+        var parsed = isGPX ? parseGPXText(text, fileName) : parseGarminCSV(text);
+        var added = 0, merged = 0, dupes = 0;
+
+        parsed.forEach(function (item) {
+          var existingIdx = -1;
+          for (var i = 0; i < state.activities.length; i++) {
+            var ex = state.activities[i];
+            var sameDate = ex.date === item.date;
+            var distDiff = Math.abs((ex.distanceKm || 0) - (item.distanceKm || 0));
+            if (sameDate && distDiff <= 0.25) {
+              existingIdx = i;
+              break;
+            }
+          }
+          if (existingIdx !== -1) {
+            var cur = state.activities[existingIdx];
+            if (item.hasGPX && !cur.hasGPX) {
+              cur.hasGPX = true;
+              cur.dplusM = item.dplusM || cur.dplusM;
+              cur.avgHR = item.avgHR || cur.avgHR;
+              merged++;
+            } else {
+              dupes++;
+            }
+          } else {
+            state.activities.unshift(item);
+            added++;
+          }
+        });
+
+        state.activities.sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+        var matchedSessions = matchActivitiesToPlans(parsed);
+        return { added: added, merged: merged, dupes: dupes, matchedSessions: matchedSessions };
+      }
+
+      window.reconcileIgnore = function () { closeModal("modal-reconcile"); };
+      window.reconcileKeepFree = function () { closeModal("modal-reconcile"); };
+      window.reconcileAssociate = function () { closeModal("modal-reconcile"); };
+
+      // =========================================================================
+      // 13b. PLANIFICATEUR OPENSTREETMAP (Leaflet + OSRM + Open-Meteo + Fallback)
+      // =========================================================================
+      var SURFACE_META = {
+        route:     { label: "Route / Bitume",       paceFactor: 1.00, dpPerKm: 8,  breakdown: "90% bitume, 10% stabilisé" },
+        gravier:   { label: "Chemin / Gravier",     paceFactor: 1.06, dpPerKm: 14, breakdown: "70% gravier/stabilisé, 20% route, 10% sentier" },
+        sentier:   { label: "Sentier / Trail",      paceFactor: 1.15, dpPerKm: 28, breakdown: "75% sentier terre, 15% chemin, 10% bitume" },
+        mixte:     { label: "Mixte",                paceFactor: 1.10, dpPerKm: 20, breakdown: "40% route, 35% chemin, 25% sentier" },
+        technique: { label: "Technique / Dénivelé", paceFactor: 1.28, dpPerKm: 42, breakdown: "80% sentier technique/cailloux, 20% piste" }
+      };
+
+      var OSM_LAYERS = {
+        osm: {
+          name: "IGN Plan V2 (France, sans clé)",
+          url: "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&FORMAT=image/png&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}",
+          attr: "&copy; IGN / Géoplateforme"
+        },
+        satellite: {
+          name: "Satellite (Esri World Imagery)",
+          url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+          attr: "Tiles &copy; Esri"
+        },
+        topo: {
+          name: "OpenTopoMap (courbes)",
+          url: "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
+          attr: "&copy; OpenStreetMap &copy; OpenTopoMap"
+        },
+        cyclosm: {
+          name: "Esri Topographic",
+          url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}",
+          attr: "Tiles &copy; Esri"
+        }
+      };
+
+      function getLinkedSessionObj() {
+        var val = state.loop.linkedSession || "";
+        if (!val || val.indexOf("||") === -1) return null;
+        var parts = val.split("||");
+        var plan = state.plans.find(function (p) { return p.id === parts[0]; });
+        if (!plan) return null;
+        var sess = plan.sessions.find(function (s) { return s.id === parts[1]; });
+        return sess ? { plan: plan, sess: sess } : null;
+      }
+
+      function computeTotalDistKm(pts) {
+        var m = 0;
+        for (var i = 1; i < pts.length; i++) {
+          m += haversineMeters(pts[i - 1].lat, pts[i - 1].lon, pts[i].lat, pts[i].lon);
+        }
+        return Math.round((m / 1000) * 100) / 100;
+      }
+
+      function interpolateDirectRoute(wps, isLoop) {
+        if (wps.length < 2) return wps.slice();
+        var seq = wps.slice();
+        if (isLoop && wps.length >= 2) seq.push({ lat: wps[0].lat, lon: wps[0].lon });
+        var out = [];
+        for (var i = 1; i < seq.length; i++) {
+          var a = seq[i - 1], b = seq[i];
+          var steps = Math.max(4, Math.min(18, Math.round(haversineMeters(a.lat, a.lon, b.lat, b.lon) / 350)));
+          for (var s = 0; s < steps; s++) {
+            var t = s / steps;
+            out.push({ lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t, ele: 0 });
+          }
+        }
+        var last = seq[seq.length - 1];
+        out.push({ lat: last.lat, lon: last.lon, ele: 0 });
+        return out;
+      }
+
+      function applySyntheticElevation(pts) {
+        var sm = SURFACE_META[state.loop.surface] || SURFACE_META.sentier;
+        var targetDp = state.loop.targetDp > 0 ? state.loop.targetDp : Math.round((state.loop.routeDistKm || 10) * sm.dpPerKm);
+        var n = pts.length;
+        if (n === 0) return;
+        var ele = 45;
+        var dp = 0, dm = 0, minE = 99999, maxE = -99999;
+        for (var i = 0; i < n; i++) {
+          var wave = Math.sin((i / Math.max(1, n - 1)) * Math.PI * 4) * (targetDp * 0.22) +
+                     Math.sin((i / Math.max(1, n - 1)) * Math.PI * 9) * (targetDp * 0.08);
+          var e = Math.round(Math.max(5, 45 + wave));
+          if (i > 0) {
+            var d = e - pts[i - 1].ele;
+            if (d > 0) dp += d; else dm += Math.abs(d);
+          }
+          pts[i].ele = e;
+          if (e < minE) minE = e;
+          if (e > maxE) maxE = e;
+        }
+        state.loop.routeDplus = Math.round(dp);
+        state.loop.routeDminus = Math.round(dm);
+        state.loop.routeMinEle = minE === 99999 ? 0 : minE;
+        state.loop.routeMaxEle = maxE === -99999 ? 0 : maxE;
+        state.loop.eleSource = "estime";
+      }
+
+      function fetchElevationForRoute(pts, done) {
+        if (!pts || pts.length < 2) { if (done) done(); return; }
+        // Échantillonner jusqu'à 45 points pour l'API Open-Meteo
+        var maxSample = 45;
+        var step = Math.max(1, Math.floor(pts.length / maxSample));
+        var sampleIdx = [];
+        for (var i = 0; i < pts.length; i += step) sampleIdx.push(i);
+        if (sampleIdx[sampleIdx.length - 1] !== pts.length - 1) sampleIdx.push(pts.length - 1);
+
+        var lats = sampleIdx.map(function (idx) { return pts[idx].lat.toFixed(5); }).join(",");
+        var lons = sampleIdx.map(function (idx) { return pts[idx].lon.toFixed(5); }).join(",");
+        var url = "https://api.open-meteo.com/v1/elevation?latitude=" + lats + "&longitude=" + lons;
+
+        if (typeof fetch !== "function") {
+          applySyntheticElevation(pts);
+          if (done) done();
+          return;
+        }
+
+        var aborted = false;
+        var timer = setTimeout(function () { aborted = true; applySyntheticElevation(pts); if (done) done(); }, 3500);
+        fetch(url).then(function (r) {
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          return r.json();
+        }).then(function (data) {
+          if (aborted) return;
+          clearTimeout(timer);
+          if (!data || !Array.isArray(data.elevation) || data.elevation.length !== sampleIdx.length) {
+            throw new Error("Format élévation invalide");
+          }
+          for (var k = 0; k < sampleIdx.length; k++) {
+            pts[sampleIdx[k]].ele = Math.round(data.elevation[k] || 0);
+          }
+          // Interpolation linéaire des points intermédiaires
+          for (var s = 0; s < sampleIdx.length - 1; s++) {
+            var i0 = sampleIdx[s], i1 = sampleIdx[s + 1];
+            var e0 = pts[i0].ele, e1 = pts[i1].ele;
+            for (var m = i0 + 1; m < i1; m++) {
+              var t = (m - i0) / (i1 - i0);
+              pts[m].ele = Math.round(e0 + (e1 - e0) * t);
+            }
+          }
+          var dp = 0, dm = 0, minE = 99999, maxE = -99999;
+          var lastE = pts[0].ele;
+          for (var p = 0; p < pts.length; p++) {
+            var ep = pts[p].ele;
+            if (ep < minE) minE = ep;
+            if (ep > maxE) maxE = ep;
+            var diff = ep - lastE;
+            if (diff > 2) { dp += diff; lastE = ep; }
+            else if (diff < -2) { dm += Math.abs(diff); lastE = ep; }
+          }
+          state.loop.routeDplus = Math.round(dp);
+          state.loop.routeDminus = Math.round(dm);
+          state.loop.routeMinEle = minE === 99999 ? 0 : minE;
+          state.loop.routeMaxEle = maxE === -99999 ? 0 : maxE;
+          state.loop.eleSource = "open-meteo";
+          if (done) done();
+        }).catch(function () {
+          if (aborted) return;
+          clearTimeout(timer);
+          applySyntheticElevation(pts);
+          if (done) done();
+        });
+      }
+
+      function computeRouteFromWaypoints(afterDone) {
+        var wps = state.loop.waypoints || [];
+        if (wps.length < 2) {
+          state.loop.routeCoords = wps.slice();
+          state.loop.routeDistKm = 0;
+          state.loop.routeDplus = 0;
+          state.loop.routeDminus = 0;
+          state.loop.routeMinEle = 0;
+          state.loop.routeMaxEle = 0;
+          saveState();
+          updateOSMOverlays();
+          if (afterDone) afterDone();
+          return;
+        }
+
+        var seq = wps.slice();
+        if (state.loop.mode === "loop") seq.push({ lat: wps[0].lat, lon: wps[0].lon });
+
+        var coordStr = seq.map(function (p) { return p.lon.toFixed(6) + "," + p.lat.toFixed(6); }).join(";");
+        var url = "https://router.project-osrm.org/route/v1/foot/" + coordStr + "?overview=full&geometries=geojson";
+
+        function finish(coords, distKm, src) {
+          state.loop.routeCoords = coords;
+          state.loop.routeDistKm = distKm;
+          state.loop.routeSource = src;
+          fetchElevationForRoute(state.loop.routeCoords, function () {
+            saveState();
+            updateOSMOverlays();
+            updateOSMSummaryDOM();
+            if (afterDone) afterDone();
+          });
+        }
+
+        if (typeof fetch !== "function") {
+          var fb = interpolateDirectRoute(wps, state.loop.mode === "loop");
+          finish(fb, computeTotalDistKm(fb), "direct");
+          return;
+        }
+
+        var aborted = false;
+        var timer = setTimeout(function () {
+          aborted = true;
+          var fb = interpolateDirectRoute(wps, state.loop.mode === "loop");
+          finish(fb, computeTotalDistKm(fb), "direct");
+        }, 4000);
+
+        fetch(url).then(function (r) {
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          return r.json();
+        }).then(function (data) {
+          if (aborted) return;
+          clearTimeout(timer);
+          if (!data || data.code !== "Ok" || !data.routes || !data.routes[0]) {
+            throw new Error("Route OSRM vide");
+          }
+          var route = data.routes[0];
+          var pts = route.geometry.coordinates.map(function (c) {
+            return { lat: c[1], lon: c[0], ele: 0 };
+          });
+          var distKm = Math.round((route.distance / 1000) * 100) / 100;
+          finish(pts, distKm, "osrm");
+        }).catch(function () {
+          if (aborted) return;
+          clearTimeout(timer);
+          var fb = interpolateDirectRoute(wps, state.loop.mode === "loop");
+          finish(fb, computeTotalDistKm(fb), "direct");
+        });
+      }
+
+      function estimateDurationMin(distKm, dplusM) {
+        var sm = SURFACE_META[state.loop.surface] || SURFACE_META.sentier;
+        var baseMinPerKm = 5.8 * sm.paceFactor;
+        var naismithBonusMin = (dplusM || 0) / 100 * 6; // +6 min par 100 m D+
+        return Math.max(1, Math.round(distKm * baseMinPerKm + naismithBonusMin));
+      }
+
+      function updateOSMSummaryDOM() {
+        var el = document.getElementById("osm-summary-area");
+        if (!el) return;
+        var sm = SURFACE_META[state.loop.surface] || SURFACE_META.sentier;
+        var estMin = estimateDurationMin(state.loop.routeDistKm, state.loop.routeDplus);
+        var srcBadge = state.loop.routeSource === "osrm"
+          ? '<span class="osm-status-badge ok">Routage OSRM piéton actif</span>'
+          : '<span class="osm-status-badge warn">Tracé direct hors-ligne</span>';
+        var eleBadge = state.loop.eleSource === "open-meteo"
+          ? '<span class="osm-status-badge ok">Altitude Open-Meteo</span>'
+          : '<span class="osm-status-badge warn">Altitude estimée</span>';
+
+        var pts = state.loop.routeCoords || [];
+        var profileHtml = '<p class="muted" style="margin:6px 0 0 0; font-size:12px;">Ajoute au moins 2 points sur la carte (ou génère une boucle automatique) pour voir le profil altimétrique.</p>';
+        if (pts.length >= 2) {
+          var sampleStep = Math.max(1, Math.floor(pts.length / 18));
+          var labels = [], data = [];
+          for (var i = 0; i < pts.length; i += sampleStep) {
+            labels.push(Math.round((i / Math.max(1, pts.length - 1)) * state.loop.routeDistKm * 10) / 10 + "k");
+            data.push(pts[i].ele || 0);
+          }
+          if (i - sampleStep !== pts.length - 1) {
+            labels.push(state.loop.routeDistKm + "k");
+            data.push(pts[pts.length - 1].ele || 0);
+          }
+          profileHtml = renderLineChartSVG(labels, [{ name: "Altitude", color: "#22c55e", data: data }], "tip-osm-ele", "m");
+        }
+
+        el.innerHTML =
+          '<div class="kpi-grid" style="margin-bottom:10px;">' +
+            '<div class="kpi"><div class="kpi-label">Distance</div><div class="kpi-value text-orange">' + (state.loop.routeDistKm || 0) + ' km</div><div class="kpi-sub">Cible : ' + (state.loop.distKm || 0) + ' km</div></div>' +
+            '<div class="kpi"><div class="kpi-label">D+ / D-</div><div class="kpi-value text-green">+' + (state.loop.routeDplus || 0) + ' m</div><div class="kpi-sub">-' + (state.loop.routeDminus || 0) + ' m • Min ' + (state.loop.routeMinEle || 0) + ' / Max ' + (state.loop.routeMaxEle || 0) + ' m</div></div>' +
+            '<div class="kpi"><div class="kpi-label">Durée estimée</div><div class="kpi-value text-blue">~' + estMin + ' min</div><div class="kpi-sub">' + escHtml(sm.label) + '</div></div>' +
+            '<div class="kpi"><div class="kpi-label">Points / Mode</div><div class="kpi-value">' + (state.loop.waypoints.length) + '</div><div class="kpi-sub">' + (state.loop.mode === "loop" ? "Boucle fermée" : "Aller simple A→B") + '</div></div>' +
+          '</div>' +
+          '<div class="row-actions" style="margin-bottom:10px;">' +
+            srcBadge + ' ' + eleBadge +
+            '<span class="osm-status-badge">' + escHtml(sm.breakdown) + '</span>' +
+          '</div>' +
+          '<div class="chart-box">' + profileHtml + '</div>';
+      }
+
+      function initLeafletMap(retryCount) {
+        var container = document.getElementById("osm-leaflet-map");
+        if (!container) return;
+        retryCount = retryCount || 0;
+        if (typeof window.L === "undefined") {
+          if (retryCount < 6) {
+            setTimeout(function () { initLeafletMap(retryCount + 1); }, 350);
+            return;
+          }
+          osmIsReady = false;
+          osmErrorMsg = "Leaflet.js n'a pas pu être chargé (réseau ou iframe restreinte). Le mode hors-ligne reste utilisable via les boutons d'itinéraire automatique et l'export GPX.";
+          var fb = document.getElementById("osm-fallback-msg");
+          if (fb) { fb.style.display = "block"; fb.textContent = osmErrorMsg; }
+          return;
+        }
+        try {
+          destroyLeafletMap();
+          var ph = container.querySelector(".osm-loading-placeholder");
+          if (ph) ph.style.display = "none";
+          osmMap = window.L.map("osm-leaflet-map", {
+            center: [state.loop.centerLat, state.loop.centerLon],
+            zoom: 13,
+            zoomControl: true,
+            zoomAnimation: false
+          });
+          var lCfg = OSM_LAYERS[state.loop.layer] || OSM_LAYERS.osm;
+          osmTileLayer = window.L.tileLayer(lCfg.url, { maxZoom: 19, attribution: lCfg.attr, referrerPolicy: "origin" }).addTo(osmMap);
+          osmMarkersLayer = window.L.layerGroup().addTo(osmMap);
+          osmAltLayers = window.L.layerGroup().addTo(osmMap);
+
+          osmMap.on("click", function (ev) {
+            if (osmMovingWaypointIdx !== null && state.loop.waypoints[osmMovingWaypointIdx]) {
+              state.loop.waypoints[osmMovingWaypointIdx] = { lat: ev.latlng.lat, lon: ev.latlng.lng };
+              osmMovingWaypointIdx = null;
+              computeRouteFromWaypoints();
+              showToast("Point de passage déplacé.");
+              return;
+            }
+            state.loop.waypoints.push({ lat: ev.latlng.lat, lon: ev.latlng.lng });
+            state.loop.centerLat = Math.round(ev.latlng.lat * 10000) / 10000;
+            state.loop.centerLon = Math.round(ev.latlng.lng * 10000) / 10000;
+            state.loop.autoVariants = [];
+            computeRouteFromWaypoints();
+          });
+
+          osmIsReady = true;
+          updateOSMOverlays();
+          if (state.loop.routeCoords && state.loop.routeCoords.length >= 2 && osmRouteLine) {
+            try { osmMap.fitBounds(osmRouteLine.getBounds(), { padding: [24, 24] }); } catch (e) {}
+          }
+        } catch (err) {
+          osmIsReady = false;
+          osmErrorMsg = "Erreur d'initialisation de la carte : " + (err && err.message ? err.message : err);
+          var fb2 = document.getElementById("osm-fallback-msg");
+          if (fb2) { fb2.style.display = "block"; fb2.textContent = osmErrorMsg; }
+        }
+      }
+
+      function distToSegmentSq(pLat, pLon, aLat, aLon, bLat, bLon) {
+        var dx = bLon - aLon;
+        var dy = bLat - aLat;
+        if (dx === 0 && dy === 0) {
+          return (pLat - aLat) * (pLat - aLat) + (pLon - aLon) * (pLon - aLon);
+        }
+        var t = ((pLon - aLon) * dx + (pLat - aLat) * dy) / (dx * dx + dy * dy);
+        t = Math.max(0, Math.min(1, t));
+        var projLon = aLon + t * dx;
+        var projLat = aLat + t * dy;
+        return (pLat - projLat) * (pLat - projLat) + (pLon - projLon) * (pLon - projLon);
+      }
+
+      window.deleteWaypointAt = function (idx) {
+        if (!state.loop.waypoints || !state.loop.waypoints[idx]) return;
+        state.loop.waypoints.splice(idx, 1);
+        if (osmMovingWaypointIdx === idx) osmMovingWaypointIdx = null;
+        if (osmMap) osmMap.closePopup();
+        computeRouteFromWaypoints(function () { updateOSMSummaryDOM(); });
+        showToast("Point de passage #" + (idx + 1) + " supprimé.");
+      };
+
+      window.startMoveWaypointAt = function (idx) {
+        if (!state.loop.waypoints || !state.loop.waypoints[idx]) return;
+        osmMovingWaypointIdx = idx;
+        if (osmMap) osmMap.closePopup();
+        showToast("Clique sur la carte pour déplacer le point #" + (idx + 1) + ".");
+      };
+
+      function updateOSMOverlays() {
+        if (!osmMap || typeof window.L === "undefined") return;
+        osmMarkersLayer.clearLayers();
+        osmAltLayers.clearLayers();
+        if (osmRouteLine) { osmMap.removeLayer(osmRouteLine); osmRouteLine = null; }
+
+        // Tracé principal
+        var pts = state.loop.routeCoords || [];
+        if (pts.length >= 2) {
+          var latlngs = pts.map(function (p) { return [p.lat, p.lon]; });
+          osmRouteLine = window.L.polyline(latlngs, {
+            color: state.loop.routeSource === "osrm" ? "#f59e0b" : "#00c2ff",
+            weight: 6,
+            opacity: 0.92,
+            dashArray: state.loop.routeSource === "osrm" ? null : "6 6"
+          }).addTo(osmMap);
+
+          // Clic sur le tracé -> insertion d'un point de passage intermédiaire
+          osmRouteLine.on("click", function (ev) {
+            if (window.L && window.L.DomEvent) window.L.DomEvent.stopPropagation(ev);
+            if (osmMovingWaypointIdx !== null) return;
+            var wps = state.loop.waypoints || [];
+            if (wps.length < 2) return;
+            var clickLat = ev.latlng.lat;
+            var clickLon = ev.latlng.lng;
+            var bestIdx = wps.length;
+            var bestDist = Infinity;
+            var segCount = state.loop.mode === "loop" ? wps.length : wps.length - 1;
+            for (var i = 0; i < segCount; i++) {
+              var a = wps[i];
+              var b = wps[(i + 1) % wps.length];
+              var d = distToSegmentSq(clickLat, clickLon, a.lat, a.lon, b.lat, b.lon);
+              if (d < bestDist) {
+                bestDist = d;
+                bestIdx = i + 1;
+              }
+            }
+            state.loop.waypoints.splice(bestIdx, 0, { lat: clickLat, lon: clickLon });
+            state.loop.autoVariants = [];
+            computeRouteFromWaypoints();
+            showToast("Point intermédiaire #" + (bestIdx + 1) + " ajouté.");
+          });
+        }
+
+        // Points de passage numérotés et déplaçables
+        var wps = state.loop.waypoints || [];
+        wps.forEach(function (wp, idx) {
+          var cls = "wp-pin";
+          if (idx === 0) cls += " start";
+          else if (state.loop.mode === "p2p" && idx === wps.length - 1) cls += " end";
+          var icon = window.L.divIcon({
+            className: "",
+            html: '<div class="' + cls + '">' + (idx + 1) + '</div>',
+            iconSize: [26, 26],
+            iconAnchor: [13, 13]
+          });
+          var marker = window.L.marker([wp.lat, wp.lon], { draggable: true, icon: icon }).addTo(osmMarkersLayer);
+          var popupHtml =
+            '<div style="display:flex; flex-direction:column; gap:6px; min-width:140px;">' +
+              '<strong style="font-size:12px; color:#0b0f14;">Point #' + (idx + 1) + '</strong>' +
+              '<button type="button" style="min-height:32px; padding:4px 8px; font-size:12px; border-radius:8px; border:1px solid #cbd5e1; background:#f8fafc; color:#0b0f14; cursor:pointer;" onclick="startMoveWaypointAt(' + idx + ')">Déplacer ailleurs</button>' +
+              '<button type="button" style="min-height:32px; padding:4px 8px; font-size:12px; border-radius:8px; border:1px solid #fecaca; background:#fee2e2; color:#991b1b; cursor:pointer;" onclick="deleteWaypointAt(' + idx + ')">Supprimer</button>' +
+            '</div>';
+          marker.bindPopup(popupHtml);
+          marker.on("dragend", function (ev) {
+            var pos = ev.target.getLatLng();
+            state.loop.waypoints[idx] = { lat: pos.lat, lon: pos.lng };
+            computeRouteFromWaypoints();
+          });
+        });
+      }
+
+      window.setOSMLayer = function (layerKey) {
+        state.loop.layer = layerKey;
+        saveState();
+        if (osmMap && osmTileLayer) {
+          osmMap.removeLayer(osmTileLayer);
+          var lCfg = OSM_LAYERS[layerKey] || OSM_LAYERS.osm;
+          osmTileLayer = window.L.tileLayer(lCfg.url, { maxZoom: 19, attribution: lCfg.attr, referrerPolicy: "origin" }).addTo(osmMap);
+        }
+        renderAll();
+      };
+
+      window.setOSMMode = function (mode) {
+        state.loop.mode = mode;
+        saveState();
+        computeRouteFromWaypoints(function () { renderAll(); });
+      };
+
+      window.setOSMSurface = function (surface) {
+        state.loop.surface = surface;
+        var sm = SURFACE_META[surface] || SURFACE_META.sentier;
+        if (!state.loop.targetDp || state.loop.linkedSession === "") {
+          state.loop.targetDp = Math.round((state.loop.distKm || 12) * sm.dpPerKm);
+        }
+        if (state.loop.routeCoords && state.loop.routeCoords.length >= 2 && state.loop.eleSource !== "open-meteo") {
+          applySyntheticElevation(state.loop.routeCoords);
+        }
+        saveState();
+        generateAutoOSMVariants(true);
+        showToast("Sol : " + sm.label + " — nouvelles suggestions d'itinéraires générées.");
+      };
+
+      window.onSelectLinkedSession = function (val) {
+        state.loop.linkedSession = val;
+        var obj = getLinkedSessionObj();
+        if (obj) {
+          state.loop.distKm = obj.sess.plannedKm || 12;
+          state.loop.targetDp = obj.sess.plannedDp || 200;
+          showToast("Cible liée : " + obj.sess.title + " (" + state.loop.distKm + " km / " + state.loop.targetDp + " m D+)");
+        }
+        saveState();
+        renderAll();
+      };
+
+      window.jumpOSMTo = function (lat, lon, label) {
+        state.loop.centerLat = lat;
+        state.loop.centerLon = lon;
+        saveState();
+        if (osmMap) osmMap.setView([lat, lon], 13);
+        showToast("Carte centrée sur " + label);
+      };
+
+      window.undoLastWaypoint = function () {
+        if (!state.loop.waypoints || state.loop.waypoints.length === 0) {
+          showToast("Aucun point de passage à annuler.");
+          return;
+        }
+        state.loop.waypoints.pop();
+        osmMovingWaypointIdx = null;
+        state.loop.autoVariants = [];
+        computeRouteFromWaypoints(function () {
+          renderAll();
+          showToast("Dernier point retiré.");
+        });
+      };
+
+      window.reverseOSMRoute = function () {
+        if (!state.loop.waypoints || state.loop.waypoints.length < 2) {
+          showToast("Ajoute au moins 2 points pour inverser l'itinéraire.");
+          return;
+        }
+        state.loop.waypoints.reverse();
+        osmMovingWaypointIdx = null;
+        computeRouteFromWaypoints(function () {
+          renderAll();
+          showToast("Sens de l'itinéraire inversé.");
+        });
+      };
+
+      window.clearOSMWaypoints = function () {
+        state.loop.waypoints = [];
+        state.loop.routeCoords = [];
+        state.loop.routeDistKm = 0;
+        state.loop.routeDplus = 0;
+        state.loop.routeDminus = 0;
+        state.loop.routeMinEle = 0;
+        state.loop.routeMaxEle = 0;
+        state.loop.autoVariants = [];
+        osmMovingWaypointIdx = null;
+        saveState();
+        renderAll();
+        showToast("Points de passage effacés.");
+      };
+
+      window.generateAutoOSMVariants = function (silent) {
+        var cLat = state.loop.waypoints.length > 0 ? state.loop.waypoints[0].lat : state.loop.centerLat;
+        var cLon = state.loop.waypoints.length > 0 ? state.loop.waypoints[0].lon : state.loop.centerLon;
+        var distKm = Math.max(2, state.loop.distKm || 12);
+        var sm = SURFACE_META[state.loop.surface] || SURFACE_META.sentier;
+        var rKm = distKm / (state.loop.mode === "loop" ? 6.6 : 2.1);
+
+        var profilesBySurface = {
+          route: [
+            { name: "Boucle Roulante Nord", angleDeg: 15, color: "#00c2ff", factor: 0.95, dpMult: 0.7 },
+            { name: "Axes Périphériques Est", angleDeg: 105, color: "#22c55e", factor: 1.05, dpMult: 0.85 },
+            { name: "Circuit Rapide Sud", angleDeg: 205, color: "#f59e0b", factor: 1.0, dpMult: 0.75 }
+          ],
+          gravier: [
+            { name: "Piste & Halage Nord", angleDeg: 35, color: "#00c2ff", factor: 1.0, dpMult: 0.9 },
+            { name: "Chemins Blancs Est", angleDeg: 135, color: "#22c55e", factor: 1.08, dpMult: 1.05 },
+            { name: "Boucle Gravier Sud-Ouest", angleDeg: 240, color: "#f59e0b", factor: 0.94, dpMult: 1.0 }
+          ],
+          sentier: [
+            { name: "Sous-Bois Nord", angleDeg: 0, color: "#00c2ff", factor: 1.0, dpMult: 1.0 },
+            { name: "Lisière & Vallon Est", angleDeg: 115, color: "#22c55e", factor: 1.06, dpMult: 1.15 },
+            { name: "Single Trail Sud-Ouest", angleDeg: 235, color: "#f59e0b", factor: 0.96, dpMult: 1.1 }
+          ],
+          mixte: [
+            { name: "Variante Équilibrée", angleDeg: 20, color: "#00c2ff", factor: 1.0, dpMult: 0.95 },
+            { name: "Passerelles & Chemins", angleDeg: 125, color: "#22c55e", factor: 1.04, dpMult: 1.05 },
+            { name: "Retour Mixte Sud", angleDeg: 225, color: "#f59e0b", factor: 0.98, dpMult: 1.0 }
+          ],
+          technique: [
+            { name: "Crêtes & Relances Nord", angleDeg: -15, color: "#00c2ff", factor: 1.05, dpMult: 1.25 },
+            { name: "Combes Techniques Est", angleDeg: 95, color: "#22c55e", factor: 0.95, dpMult: 1.35 },
+            { name: "Dévers & Côte Sud", angleDeg: 215, color: "#f59e0b", factor: 1.0, dpMult: 1.3 }
+          ]
+        };
+        var dirs = profilesBySurface[state.loop.surface] || profilesBySurface.sentier;
+
+        state.loop.autoVariants = dirs.map(function (d) {
+          var rad = (d.angleDeg * Math.PI) / 180;
+          var wps = [{ lat: cLat, lon: cLon }];
+          var offsets = state.loop.mode === "loop" ? [-42, 0, 42] : [0];
+          offsets.forEach(function (offDeg, idx) {
+            var a = rad + (offDeg * Math.PI) / 180;
+            var distFactor = state.loop.mode === "loop" ? (idx === 1 ? 1.18 : 0.90) : 1.0;
+            var dy = rKm * distFactor * d.factor * Math.cos(a);
+            var dx = rKm * distFactor * d.factor * Math.sin(a);
+            wps.push({
+              lat: cLat + dy / 111.32,
+              lon: cLon + dx / (111.32 * Math.cos((cLat * Math.PI) / 180))
+            });
+          });
+          var baseDp = state.loop.targetDp > 0 ? state.loop.targetDp : Math.round(distKm * sm.dpPerKm);
+          return {
+            name: d.name,
+            color: d.color,
+            estDistKm: Math.round(distKm * d.factor * 10) / 10,
+            estDp: Math.round(baseDp * d.dpMult),
+            waypoints: wps
+          };
+        });
+
+        window.applyAutoOSMVariant(0, silent);
+      };
+
+      window.applyAutoOSMVariant = function (idx, silent) {
+        var v = state.loop.autoVariants[idx];
+        if (!v) return;
+        state.loop.selectedVariant = idx;
+        state.loop.waypoints = v.waypoints.map(function (p) { return { lat: p.lat, lon: p.lon }; });
+        computeRouteFromWaypoints(function () {
+          if (osmMap && osmRouteLine) {
+            try { osmMap.fitBounds(osmRouteLine.getBounds(), { padding: [24, 24] }); } catch (e) {}
+          }
+          renderAll();
+          if (!silent) showToast(v.name + " appliquée (" + state.loop.routeDistKm + " km).");
+        });
+      };
+
+      window.exportOSMGPX = function () {
+        var pts = state.loop.routeCoords || [];
+        if (pts.length < 2) {
+          showToast("Ajoute au moins 2 points ou génère une boucle avant d'exporter.");
+          return;
+        }
+        var linked = getLinkedSessionObj();
+        var sm = SURFACE_META[state.loop.surface] || SURFACE_META.sentier;
+        var trackName = linked
+          ? (linked.sess.date + " " + linked.sess.title)
+          : ("Itinéraire " + state.loop.routeDistKm + "km " + sm.label);
+        var baseTime = Date.now();
+        var trkpts = pts.map(function (p, i) {
+          var t = new Date(baseTime + i * 25000).toISOString();
+          return '      <trkpt lat="' + p.lat.toFixed(6) + '" lon="' + p.lon.toFixed(6) + '"><ele>' + (p.ele || 0) + '</ele><time>' + t + '</time></trkpt>';
+        }).join("\n");
+        var xml = '<?xml version="1.0" encoding="UTF-8"?>\n' +
+          '<gpx version="1.1" creator="TrailPlan FR245 OSM" xmlns="http://www.topografix.com/GPX/1/1">\n' +
+          '  <metadata><name>' + escHtml(trackName) + '</name><desc>' + escHtml("Sol: " + sm.label + " | D+: " + state.loop.routeDplus + "m") + '</desc></metadata>\n' +
+          '  <trk><name>' + escHtml(trackName) + '</name><trkseg>\n' +
+          trkpts + '\n  </trkseg></trk>\n</gpx>';
+        var fname = "osm_" + normText(trackName).replace(/\s+/g, "_").slice(0, 36) + ".gpx";
+        downloadFile(fname, xml, "application/gpx+xml");
+      };
+
+      window.updateLoopParam = function (field, val) {
+        if (field === "distKm" || field === "targetDp" || field === "centerLat" || field === "centerLon") {
+          state.loop[field] = parseNum(val);
+        } else {
+          state.loop[field] = val;
+        }
+        saveState();
+        updateOSMSummaryDOM();
+      };
+
+      window.useGPSLocation = function () {
+        if (!navigator.geolocation) {
+          showToast("Géolocalisation non disponible sur cet appareil.");
+          return;
+        }
+        try {
+          navigator.geolocation.getCurrentPosition(function (pos) {
+            state.loop.centerLat = Math.round(pos.coords.latitude * 10000) / 10000;
+            state.loop.centerLon = Math.round(pos.coords.longitude * 10000) / 10000;
+            saveState();
+            if (osmMap) osmMap.setView([state.loop.centerLat, state.loop.centerLon], 14);
+            showToast("Position GPS centrée.");
+          }, function () {
+            showToast("Accès GPS refusé ou indisponible.");
+          });
+        } catch (e) {
+          showToast("Erreur GPS.");
+        }
+      };
+
+      // =========================================================================
+      // 14. RENDU DES ONGLETS & VUES
+      // =========================================================================
+      function renderTabs() {
+        var bar = document.getElementById("tabs-bar");
+        var html = '<button type="button" class="tab-btn ' + (state.activeTab === "general" ? "active" : "") + '" onclick="switchTab(\'general\')">Général</button>';
+        html += '<button type="button" class="tab-btn ' + (state.activeTab === "carte" ? "active" : "") + '" onclick="switchTab(\'carte\')">Carte &amp; Itinéraire OSM</button>';
+        for (var i = 0; i < state.plans.length; i++) {
+          var p = state.plans[i];
+          html += '<button type="button" class="tab-btn ' + (state.activeTab === p.id ? "active" : "") + '" onclick="switchTab(\'' + escHtml(p.id) + '\')">' + escHtml(p.name) + '</button>';
+        }
+        html += '<button type="button" class="tab-add" onclick="openNewPlanModal()">+ Nouvel entraînement</button>';
+        bar.innerHTML = html;
+      }
+
+      function renderGeneral() {
+        var totalKm = 0, totalDp = 0, totalSessions = 0, doneSessions = 0;
+        state.activities.forEach(function (a) { totalKm += a.distanceKm || 0; totalDp += a.dplusM || 0; });
+
+        var weekMap = {};
+        state.plans.forEach(function (p) {
+          p.sessions.forEach(function (s) {
+            totalSessions++;
+            if (s.status === "Réalisée") doneSessions++;
+            var wk = "S" + s.week;
+            if (!weekMap[wk]) weekMap[wk] = { pKm: 0, aKm: 0, pDp: 0, aDp: 0 };
+            weekMap[wk].pKm += s.plannedKm || 0;
+            weekMap[wk].aKm += s.actualKm || 0;
+            weekMap[wk].pDp += s.plannedDp || 0;
+            weekMap[wk].aDp += s.actualDp || 0;
+          });
+        });
+
+        var pct = totalSessions > 0 ? Math.round((doneSessions / totalSessions) * 100) : 0;
+        var wKeys = Object.keys(weekMap).sort();
+        if (wKeys.length === 0) wKeys = ["S1", "S2", "S3"];
+        var pKmArr = wKeys.map(function (k) { return Math.round((weekMap[k] ? weekMap[k].pKm : 0) * 10) / 10; });
+        var aKmArr = wKeys.map(function (k) { return Math.round((weekMap[k] ? weekMap[k].aKm : 0) * 10) / 10; });
+        var pDpArr = wKeys.map(function (k) { return Math.round(weekMap[k] ? weekMap[k].pDp : 0); });
+        var aDpArr = wKeys.map(function (k) { return Math.round(weekMap[k] ? weekMap[k].aDp : 0); });
+
+        // Données courbes Allure / FC / Efficacité sur les activités triées chrono
+        var chronoActs = state.activities.slice().sort(function (a, b) { return a.date > b.date ? 1 : -1; });
+        var actLabels = chronoActs.length ? chronoActs.map(function (a) { return fmtDateFR(a.date); }) : ["—"];
+        var paceArr = chronoActs.length ? chronoActs.map(function (a) { return a.distanceKm > 0 && a.durationMin > 0 ? Math.round((a.durationMin / a.distanceKm) * 100) / 100 : 0; }) : [0];
+        var hrArr = chronoActs.length ? chronoActs.map(function (a) { return a.avgHR || 0; }) : [0];
+        var effArr = chronoActs.length ? chronoActs.map(function (a) {
+          var speed = (a.durationMin > 0 && a.distanceKm > 0) ? (a.distanceKm / (a.durationMin / 60)) : 0;
+          return (a.avgHR > 0 && speed > 0) ? Math.round((speed / a.avgHR) * 1000) / 1000 : 0;
+        }) : [0];
+
+        var actsHtml = "";
+        if (state.activities.length === 0) {
+          actsHtml = '<p class="muted" style="margin:0;">Aucune activité importée. Clique sur <strong>+ Importer CSV / GPX</strong> ou charge la démo de Condat-en-Combraille.</p>';
+        } else {
+          actsHtml = '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Activité</th><th>Distance</th><th>D+</th><th>Durée</th><th>FC</th><th>Source</th></tr></thead><tbody>';
+          state.activities.slice(0, 10).forEach(function (a) {
+            actsHtml += '<tr><td>' + fmtDateFR(a.date) + '</td><td><strong>' + escHtml(a.title) + '</strong></td><td class="text-orange"><strong>' + a.distanceKm + ' km</strong></td><td class="text-green">' + a.dplusM + ' m</td><td>' + a.durationMin + ' min</td><td>' + (a.avgHR ? a.avgHR + " bpm" : "—") + '</td><td><span class="badge ' + (a.hasGPX ? "badge-fast" : "badge-plan") + '">' + (a.hasGPX ? "GPX" : "CSV") + '</span></td></tr>';
+          });
+          actsHtml += '</tbody></table></div>';
+        }
+
+        return '' +
+          '<section class="kpi-grid">' +
+            '<div class="kpi"><div class="kpi-label">Volume total</div><div class="kpi-value text-orange">' + Math.round(totalKm * 10) / 10 + ' km</div><div class="kpi-sub">' + state.activities.length + ' sortie(s) importée(s)</div></div>' +
+            '<div class="kpi"><div class="kpi-label">D+ cumulé</div><div class="kpi-value text-green">' + Math.round(totalDp) + ' m</div><div class="kpi-sub">Toutes sorties</div></div>' +
+            '<div class="kpi"><div class="kpi-label">Sorties réalisées</div><div class="kpi-value">' + doneSessions + ' / ' + totalSessions + '</div><div class="kpi-sub">Plans actifs</div></div>' +
+            '<div class="kpi"><div class="kpi-label">Plan complété</div><div class="kpi-value text-blue">' + pct + '%</div><div class="kpi-sub">' + state.plans.length + ' objectif(s)</div></div>' +
+          '</section>' +
+          '<section class="grid-2">' +
+            '<div class="card">' +
+              '<h2 class="card-title">Courbe charge hebdomadaire (km)</h2>' +
+              '<div class="chart-box">' + renderLineChartSVG(wKeys, [{ name: "Planifié", color: "#00c2ff", data: pKmArr }, { name: "Réalisé", color: "#22c55e", data: aKmArr }], "tip-gen-km", "km") + '</div>' +
+              '<div class="legend"><span class="legend-item"><span class="dot" style="background:#00c2ff;"></span>Planifié (km)</span><span class="legend-item"><span class="dot" style="background:#22c55e;"></span>Réalisé (km)</span></div>' +
+            '</div>' +
+            '<div class="card">' +
+              '<h2 class="card-title">Courbe D+ hebdomadaire (m)</h2>' +
+              '<div class="chart-box">' + renderLineChartSVG(wKeys, [{ name: "D+ prévu", color: "#00c2ff", data: pDpArr }, { name: "D+ réalisé", color: "#f59e0b", data: aDpArr }], "tip-gen-dp", "m") + '</div>' +
+              '<div class="legend"><span class="legend-item"><span class="dot" style="background:#00c2ff;"></span>D+ prévu</span><span class="legend-item"><span class="dot" style="background:#f59e0b;"></span>D+ réalisé</span></div>' +
+            '</div>' +
+          '</section>' +
+          '<section class="grid-2">' +
+            '<div class="card">' +
+              '<h2 class="card-title">Allure moyenne (min/km) &amp; FC (bpm)</h2>' +
+              '<div class="chart-box">' + renderLineChartSVG(actLabels, [{ name: "Allure", color: "#a855f7", data: paceArr }], "tip-gen-pace", "min/km") + '</div>' +
+              '<div class="chart-box" style="margin-top:8px;">' + renderLineChartSVG(actLabels, [{ name: "FC moy.", color: "#ef4444", data: hrArr }], "tip-gen-hr", "bpm") + '</div>' +
+            '</div>' +
+            '<div class="card">' +
+              '<h2 class="card-title">Efficacité cardio (km/h par bpm)</h2>' +
+              '<div class="chart-box">' + renderLineChartSVG(actLabels, [{ name: "Efficacité", color: "#22c55e", data: effArr }], "tip-gen-eff", "") + '</div>' +
+              '<p class="muted" style="font-size:12px; margin:8px 0 0 0;">Une courbe montante indique une meilleure vitesse pour un même effort cardiaque.</p>' +
+            '</div>' +
+          '</section>' +
+          '<section class="card">' +
+            '<h2 class="card-title"><span>Activités récentes</span><button type="button" class="btn-sm btn-green" onclick="loadDemoCSV()">Démo Condat</button></h2>' +
+            actsHtml +
+          '</section>';
+      }
+
+      function renderCarteTab() {
+        // Options des séances planifiées
+        var sessOpts = '<option value="">Libre / Manuel</option>';
+        state.plans.forEach(function (plan) {
+          plan.sessions.forEach(function (sess) {
+            var val = plan.id + "||" + sess.id;
+            var sel = state.loop.linkedSession === val ? "selected" : "";
+            sessOpts += '<option value="' + escHtml(val) + '" ' + sel + '>' +
+              escHtml(plan.name) + ' — ' + fmtDateFR(sess.date) + ' : ' + escHtml(sess.title) + ' (' + sess.plannedKm + ' km / ' + sess.plannedDp + ' m D+)</option>';
+          });
+        });
+
+        var surfaceChips = Object.keys(SURFACE_META).map(function (k) {
+          var sm = SURFACE_META[k];
+          return '<button type="button" class="surface-chip ' + (state.loop.surface === k ? "active" : "") + '" onclick="setOSMSurface(\'' + k + '\')">' + escHtml(sm.label) + '</button>';
+        }).join("");
+
+        var variantsHtml = "";
+        if (state.loop.autoVariants && state.loop.autoVariants.length > 0) {
+          variantsHtml = '<div class="variant-grid">' + state.loop.autoVariants.map(function (v, idx) {
+            var act = idx === state.loop.selectedVariant ? "active" : "";
+            return '<div class="variant-card ' + act + '" onclick="applyAutoOSMVariant(' + idx + ')">' +
+              '<div style="display:flex; justify-content:space-between; align-items:center;"><strong style="color:' + v.color + ';">' + escHtml(v.name) + '</strong><span class="badge badge-plan">~' + v.estDistKm + ' km</span></div>' +
+              '<div class="muted" style="font-size:12px; margin-top:4px;">D+ cible : ~' + v.estDp + ' m</div>' +
+            '</div>';
+          }).join("") + '</div>';
+        }
+
+        return '' +
+          '<section class="card">' +
+            '<div class="card-title">' +
+              '<span>Planificateur OpenStreetMap</span>' +
+              '<div class="row-actions">' +
+                '<button type="button" class="btn-sm" onclick="jumpOSMTo(47.1844, -1.5200, \'Bouguenais / St-Sébastien\')">Bouguenais</button>' +
+                '<button type="button" class="btn-sm" onclick="jumpOSMTo(45.8519, 2.5625, \'Condat-en-Combraille\')">Condat</button>' +
+                '<button type="button" class="btn-sm btn-blue" onclick="useGPSLocation()">Me géolocaliser</button>' +
+              '</div>' +
+            '</div>' +
+            '<div id="osm-fallback-msg" class="osm-fallback-banner" style="display:none;"></div>' +
+            '<div class="osm-layout">' +
+              '<div>' +
+                '<div class="row-actions" style="margin-bottom:10px;">' +
+                  '<button type="button" class="btn-sm ' + (state.loop.mode === "loop" ? "btn-primary" : "") + '" onclick="setOSMMode(\'loop\')">Mode Boucle</button>' +
+                  '<button type="button" class="btn-sm ' + (state.loop.mode === "p2p" ? "btn-primary" : "") + '" onclick="setOSMMode(\'p2p\')">Aller simple A→B</button>' +
+                  '<button type="button" class="btn-sm btn-green" onclick="generateAutoOSMVariants()">Itinéraire auto</button>' +
+                  '<button type="button" class="btn-sm" onclick="undoLastWaypoint()">Annuler point</button>' +
+                  '<button type="button" class="btn-sm" onclick="reverseOSMRoute()">Inverser</button>' +
+                  '<button type="button" class="btn-sm btn-danger" onclick="clearOSMWaypoints()">Effacer</button>' +
+                '</div>' +
+                '<div id="osm-leaflet-map" class="osm-map-container">' +
+                  '<div class="osm-loading-placeholder">' +
+                    '<strong style="color:var(--text);">Chargement de la carte OpenStreetMap…</strong>' +
+                    '<span>Clique ensuite sur la carte pour placer tes points de passage.</span>' +
+                  '</div>' +
+                '</div>' +
+                variantsHtml +
+              '</div>' +
+              '<div style="display:flex; flex-direction:column; gap:12px;">' +
+                '<div class="struct-card" style="margin-top:0;">' +
+                  '<div class="field" style="margin-bottom:10px;">' +
+                    '<label>Séance planifiée liée</label>' +
+                    '<select onchange="onSelectLinkedSession(this.value)">' + sessOpts + '</select>' +
+                  '</div>' +
+                  '<div class="form-grid" style="grid-template-columns: 1fr 1fr; margin-bottom:10px;">' +
+                    '<div class="field"><label>Distance cible (km)</label><input type="number" min="2" max="100" step="0.5" value="' + state.loop.distKm + '" onchange="updateLoopParam(\'distKm\', this.value)" /></div>' +
+                    '<div class="field"><label>D+ cible (m)</label><input type="number" min="0" max="5000" step="10" value="' + (state.loop.targetDp || 0) + '" onchange="updateLoopParam(\'targetDp\', this.value)" /></div>' +
+                  '</div>' +
+                  '<div class="field" style="margin-bottom:10px;">' +
+                    '<label>Fond de carte</label>' +
+                    '<select onchange="setOSMLayer(this.value)">' +
+                      '<option value="osm" ' + (state.loop.layer === "osm" ? "selected" : "") + '>IGN Plan V2 (Géoplateforme)</option>' +
+                      '<option value="satellite" ' + (state.loop.layer === "satellite" ? "selected" : "") + '>Satellite (Esri World Imagery)</option>' +
+                      '<option value="topo" ' + (state.loop.layer === "topo" ? "selected" : "") + '>OpenTopoMap (courbes)</option>' +
+                      '<option value="cyclosm" ' + (state.loop.layer === "cyclosm" ? "selected" : "") + '>Esri Topographic</option>' +
+                    '</select>' +
+                  '</div>' +
+                  '<div style="margin-bottom:10px;">' +
+                    '<div class="muted" style="font-size:11px; font-weight:700; text-transform:uppercase;">Nature du sol</div>' +
+                    '<div class="surface-chips">' + surfaceChips + '</div>' +
+                  '</div>' +
+                  '<button type="button" class="btn-primary" style="width:100%;" onclick="exportOSMGPX()">Télécharger le GPX (FR245)</button>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+          '</section>' +
+          '<section class="card">' +
+            '<h2 class="card-title">Résumé de l\'itinéraire &amp; Profil altimétrique</h2>' +
+            '<div id="osm-summary-area"></div>' +
+          '</section>';
+      }
+
+      function renderPlan(plan) {
+        var weekMap = {};
+        plan.sessions.forEach(function (s) {
+          var wk = "S" + s.week;
+          if (!weekMap[wk]) weekMap[wk] = { pKm: 0, aKm: 0, pDp: 0, aDp: 0, loadMin: 0 };
+          weekMap[wk].pKm += s.plannedKm || 0;
+          weekMap[wk].aKm += s.actualKm || 0;
+          weekMap[wk].pDp += s.plannedDp || 0;
+          weekMap[wk].aDp += s.actualDp || 0;
+          weekMap[wk].loadMin += s.actualMin > 0 ? s.actualMin : Math.round((s.plannedKm || 0) * 6);
+        });
+        var wKeys = Object.keys(weekMap).sort();
+        if (wKeys.length === 0) wKeys = ["S1"];
+        var pArr = wKeys.map(function (k) { return Math.round(weekMap[k].pKm * 10) / 10; });
+        var aArr = wKeys.map(function (k) { return Math.round(weekMap[k].aKm * 10) / 10; });
+        var pDpArr = wKeys.map(function (k) { return Math.round(weekMap[k].pDp); });
+        var aDpArr = wKeys.map(function (k) { return Math.round(weekMap[k].aDp); });
+        var loadArr = wKeys.map(function (k) { return Math.round(weekMap[k].loadMin); });
+
+        var sugs = buildSuggestions(plan);
+        var sugsHtml = sugs.map(function (sg) {
+          return '<div class="suggestion-item">' +
+            '<div class="suggestion-text"><strong>' + escHtml(sg.title) + '</strong><span>' + escHtml(sg.desc) + '</span></div>' +
+            '<button type="button" class="btn-primary btn-sm" onclick="applyAdaptiveSuggestion(\'' + escHtml(plan.id) + '\', \'' + escHtml(sg.targetId) + '\', ' + sg.factor + ')">Appliquer</button>' +
+          '</div>';
+        }).join("");
+
+        var rowsHtml = plan.sessions.map(function (s) {
+          if (!s.structure) s.structure = defaultStructure(s.type, s.plannedKm);
+          var bCls = s.status === "Réalisée" ? "badge-done" : (s.status === "À ajuster" ? "badge-adj" : "badge-plan");
+          var reelTxt = (s.actualKm > 0 || s.status === "Réalisée")
+            ? (s.actualKm + " km / " + s.actualDp + " m" + (s.avgHR ? " • " + s.avgHR + " bpm" : ""))
+            : "—";
+          var isExp = !!state.expandedSessions[s.id];
+          var detailRow = "";
+          if (isExp) {
+            var st = s.structure;
+            detailRow = '<tr><td colspan="6" style="background:var(--bg); padding:10px;">' +
+              '<div class="struct-row warmup"><strong>Échauffement</strong><span>' + st.warmupMin + ' min</span><span>' + escHtml(st.warmupPace) + '</span><span class="muted">Progressif</span></div>' +
+              '<div class="struct-row active"><strong>Corps / Intervalles</strong><span>' + st.reps + ' × ' + escHtml(st.workLabel) + '</span><span>' + escHtml(st.workPace) + '</span><span class="muted">Cible FR245</span></div>' +
+              '<div class="struct-row recovery"><strong>Récupération</strong><span>' + escHtml(st.recLabel) + '</span><span>Souple</span><span class="muted">Entre blocs</span></div>' +
+              '<div class="struct-row cooldown"><strong>Retour au calme</strong><span>' + st.cooldownMin + ' min</span><span>' + escHtml(st.cooldownPace) + '</span><span class="muted">Hydratation</span></div>' +
+            '</td></tr>';
+          }
+          return '<tr>' +
+            '<td>' + fmtDateFR(s.date) + ' <span class="muted">S' + s.week + '</span></td>' +
+            '<td><strong>' + escHtml(s.title) + '</strong>' + (s.splits && s.splits.length ? ' <span class="badge badge-fast">GPX</span>' : '') + '</td>' +
+            '<td><span class="badge ' + bCls + '">' + escHtml(s.status) + '</span></td>' +
+            '<td class="text-blue">' + s.plannedKm + ' km / ' + s.plannedDp + ' m</td>' +
+            '<td class="text-green">' + reelTxt + '</td>' +
+            '<td><div class="row-actions">' +
+              '<button type="button" class="btn-sm" onclick="toggleSessionDetail(\'' + escHtml(s.id) + '\')">' + (isExp ? "Masquer" : "Détail") + '</button>' +
+              '<button type="button" class="btn-sm btn-blue" onclick="exportSingleSessionTCX(\'' + escHtml(plan.id) + '\', \'' + escHtml(s.id) + '\')">TCX</button>' +
+              '<button type="button" class="btn-sm" onclick="openSessionModal(\'' + escHtml(plan.id) + '\', \'' + escHtml(s.id) + '\')">Éditer</button>' +
+            '</div></td>' +
+          '</tr>' + detailRow;
+        }).join("");
+
+        return '' +
+          '<section class="card">' +
+            '<div class="card-title">' +
+              '<span>Paramètres de l\'objectif</span>' +
+              '<div class="row-actions">' +
+                '<button type="button" class="btn-sm btn-blue" onclick="exportPlanTCX(\'' + escHtml(plan.id) + '\')">Exporter TCX (tout à venir)</button>' +
+                '<button type="button" class="btn-sm btn-purple" onclick="exportPlanJSON(\'' + escHtml(plan.id) + '\')">Export JSON</button>' +
+                '<button type="button" class="btn-sm" onclick="exportPlanCSV(\'' + escHtml(plan.id) + '\')">Export CSV</button>' +
+                '<button type="button" class="btn-sm btn-danger" onclick="deletePlan(\'' + escHtml(plan.id) + '\')">Supprimer</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="form-grid">' +
+              '<div class="field"><label>Nom</label><input type="text" value="' + escHtml(plan.name) + '" onchange="updatePlanParam(\'' + escHtml(plan.id) + '\', \'name\', this.value)" /></div>' +
+              '<div class="field"><label>Distance cible (km)</label><input type="number" value="' + plan.distanceKm + '" onchange="updatePlanParam(\'' + escHtml(plan.id) + '\', \'distanceKm\', this.value)" /></div>' +
+              '<div class="field"><label>D+ cible (m)</label><input type="number" value="' + plan.dplusM + '" onchange="updatePlanParam(\'' + escHtml(plan.id) + '\', \'dplusM\', this.value)" /></div>' +
+              '<div class="field"><label>Date course</label><input type="date" value="' + escHtml(plan.raceDate) + '" onchange="updatePlanParam(\'' + escHtml(plan.id) + '\', \'raceDate\', this.value)" /></div>' +
+              '<div class="field"><label>Séances / sem</label><input type="number" min="1" max="7" value="' + plan.sessionsPerWeek + '" onchange="updatePlanParam(\'' + escHtml(plan.id) + '\', \'sessionsPerWeek\', this.value)" /></div>' +
+            '</div>' +
+          '</section>' +
+          '<section class="card">' +
+            '<h2 class="card-title">Suivi adaptatif — Suggestions</h2>' +
+            sugsHtml +
+          '</section>' +
+          '<section class="grid-2">' +
+            '<div class="card">' +
+              '<h2 class="card-title">Progression volume (km)</h2>' +
+              '<div class="chart-box">' + renderLineChartSVG(wKeys, [{ name: "Prévu", color: "#00c2ff", data: pArr }, { name: "Réalisé", color: "#22c55e", data: aArr }], "tip-plan-km-" + plan.id, "km") + '</div>' +
+            '</div>' +
+            '<div class="card">' +
+              '<h2 class="card-title">Progression D+ (m) &amp; Charge (min)</h2>' +
+              '<div class="chart-box">' + renderLineChartSVG(wKeys, [{ name: "D+ prévu", color: "#00c2ff", data: pDpArr }, { name: "D+ réalisé", color: "#f59e0b", data: aDpArr }], "tip-plan-dp-" + plan.id, "m") + '</div>' +
+              '<div class="chart-box" style="margin-top:8px;">' + renderLineChartSVG(wKeys, [{ name: "Charge", color: "#a855f7", data: loadArr }], "tip-plan-load-" + plan.id, "min") + '</div>' +
+            '</div>' +
+          '</section>' +
+          '<section class="card">' +
+            '<div class="card-title"><span>Séances planifiées</span><button type="button" class="btn-sm btn-primary" onclick="addSessionToPlan(\'' + escHtml(plan.id) + '\')">+ Ajouter une séance</button></div>' +
+            '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Séance</th><th>Statut</th><th>Prévu</th><th>Réalisé</th><th>Actions</th></tr></thead><tbody>' +
+            rowsHtml +
+            '</tbody></table></div>' +
+          '</section>';
+      }
+
+      function destroyLeafletMap() {
+        if (osmMap) {
+          try {
+            osmMap.stop();
+            osmMap.off();
+            osmMap.remove();
+          } catch (e) {}
+          osmMap = null;
+          osmTileLayer = null;
+          osmRouteLine = null;
+          osmMarkersLayer = null;
+          osmAltLayers = null;
+          osmIsReady = false;
+        }
+      }
+
+      function renderAll() {
+        document.getElementById("header-meta").textContent =
+          "Mobile & Offline Ready • " + state.activities.length + " activité(s) • " + state.plans.length + " objectif(s)";
+        renderTabs();
+        var main = document.getElementById("main-content");
+        destroyLeafletMap();
+        if (state.activeTab === "general") {
+          main.innerHTML = renderGeneral();
+        } else if (state.activeTab === "carte") {
+          main.innerHTML = renderCarteTab();
+          updateOSMSummaryDOM();
+          setTimeout(initLeafletMap, 60);
+        } else {
+          var plan = state.plans.find(function (p) { return p.id === state.activeTab; }) || state.plans[0];
+          main.innerHTML = plan ? renderPlan(plan) : renderGeneral();
+        }
+      }
+
+      // =========================================================================
+      // 15. DÉMARRAGE
+      // =========================================================================
+      function init() {
+        loadState();
+        renderAll();
+      }
+
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", init);
+      } else {
+        init();
+      }
+    })();
+  </script>
+  <!-- Leaflet JS (OpenStreetMap) -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+</body>
+</html>
