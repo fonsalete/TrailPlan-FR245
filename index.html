@@ -1553,8 +1553,6 @@
         if (match) {
           return { type: "Distance_t", value: Math.round(parseFloat(match[1]) * (match[2] === "km" ? 1000 : 1)) };
         }
-        match = text.match(/\b(\d{1,2}):(\d{2})\b/);
-        if (match) return { type: "Time_t", value: parseInt(match[1], 10) * 60 + parseInt(match[2], 10) };
         match = text.match(/(\d+(?:\.\d+)?)\s*(?:h|hr|heure|heures)\b/);
         var seconds = match ? parseFloat(match[1]) * 3600 : 0;
         if (!match) {
@@ -1565,49 +1563,119 @@
           match = text.match(/(\d+(?:\.\d+)?)\s*(?:s|sec|secs|seconde|secondes)\b/);
           if (match) seconds = parseFloat(match[1]);
         }
+        if (!match) {
+          match = text.match(/^\s*(\d{1,2}):(\d{2})\s*$/);
+          if (match) seconds = parseInt(match[1], 10) * 60 + parseInt(match[2], 10);
+        }
         if (seconds > 0) return { type: "Time_t", value: Math.round(seconds) };
         seconds = parseNum(fallbackSeconds);
         return seconds > 0 ? { type: "Time_t", value: Math.round(seconds) } : null;
       }
 
-      function tcxStep(name, duration, intensity, notes) {
+      function compactTcxLabel(prefix, durationLabel, guidance) {
+        var durationText = String(durationLabel || "").toLowerCase();
+        var duration = durationText.match(/(\d+(?:\.\d+)?)\s*(km|m)\b/);
+        if (duration) durationText = duration[1] + duration[2];
+        else {
+          duration = durationText.match(/(\d+(?:\.\d+)?)\s*min(?:ute)?s?\b(?:\s+(\d+(?:\.\d+)?)\s*(?:s|sec)?\b)?/);
+          if (duration) durationText = duration[1] + "m" + (parseNum(duration[2]) ? duration[2] + "s" : "");
+          else {
+            duration = durationText.match(/(\d+(?:\.\d+)?)\s*(?:s|sec|secs|seconde|secondes)\b/);
+            durationText = duration ? duration[1] + "s" : "";
+          }
+        }
+        var times = String(guidance || "").match(/\d{1,2}:\d{2}/g) || [];
+        var pace = times.length > 1 ? times[0] + "-" + times[1].slice(-2) : (times[0] || "");
+        var zoneMatch = String(guidance || "").match(/Z\d(?:\s*-\s*Z?\d)?/i);
+        var parts = [prefix, durationText, pace, zoneMatch ? zoneMatch[0].replace(/\s/g, "") : ""].filter(Boolean);
+        while (parts.length > 1 && parts.join(" ").length > 15) parts.pop();
+        return parts.join(" ").slice(0, 15).trim();
+      }
+
+      function tcxStep(stepId, name, duration, intensity, elementName) {
         if (!duration || duration.value <= 0) return "";
         var unit = duration.type === "Distance_t" ? "Meters" : "Seconds";
-        return "      <Step>\n" +
-          "        <Name>" + xmlEscape(name) + "</Name>\n" +
-          "        <Duration xsi:type=\"" + duration.type + "\"><" + unit + ">" + duration.value + "</" + unit + "></Duration>\n" +
-          "        <Intensity>" + intensity + "</Intensity>\n" +
-          "        <Target xsi:type=\"None_t\"></Target>\n" +
-          (notes ? "        <Notes>" + xmlEscape(notes) + "</Notes>\n" : "") +
+        var tag = elementName || "Step";
+        var indent = tag === "Child" ? "          " : "      ";
+        return indent + "<" + tag + " xsi:type=\"Step_t\">\n" +
+          indent + "  <StepId>" + stepId + "</StepId>\n" +
+          indent + "  <Name>" + xmlEscape(name) + "</Name>\n" +
+          indent + "  <Duration xsi:type=\"" + duration.type + "\"><" + unit + ">" + duration.value + "</" + unit + "></Duration>\n" +
+          indent + "  <Intensity>" + intensity + "</Intensity>\n" +
+          indent + "  <Target xsi:type=\"None_t\"></Target>\n" +
+          indent + "</" + tag + ">";
+      }
+
+      function tcxRepeat(stepId, repetitions, children) {
+        return "      <Step xsi:type=\"Repeat_t\">\n" +
+          "        <StepId>" + stepId + "</StepId>\n" +
+          "        <Repetitions>" + repetitions + "</Repetitions>\n" +
+          children.join("\n") + "\n" +
           "      </Step>";
+      }
+
+      function tcxWorkoutName(value, usedNames) {
+        var chars = Array.from(String(value || "Workout").trim().replace(/\s+/g, " "));
+        var base = chars.slice(0, 15).join("").trim();
+        var boundary = base.lastIndexOf(" ");
+        if (chars.length > 15 && boundary >= 8) base = base.slice(0, boundary);
+        base = base || "Workout";
+        if (!usedNames) return base;
+        var candidate = base;
+        var suffixIndex = 2;
+        while (usedNames[candidate]) {
+          var suffix = " " + suffixIndex++;
+          candidate = Array.from(base).slice(0, 15 - suffix.length).join("").trim() + suffix;
+        }
+        usedNames[candidate] = true;
+        return candidate;
+      }
+
+      function tcxWorkoutNotes(structure) {
+        return [
+          structure.warmupPace && "Warm-up: " + structure.warmupPace,
+          (structure.workLabel || structure.workPace) && "Effort: " + [structure.workLabel, structure.workPace].filter(Boolean).join(" / "),
+          structure.recLabel && "Recovery: " + structure.recLabel,
+          structure.cooldownPace && "Cool-down: " + structure.cooldownPace
+        ].filter(Boolean).join(" | ");
       }
 
       function buildTCXWorkout(session, workoutName) {
         var structure = session.structure || defaultStructure(session.type, session.plannedKm);
         var steps = [];
+        var nextStepId = 1;
         var warmupMin = parseNum(structure.warmupMin);
         var cooldownMin = parseNum(structure.cooldownMin);
         var reps = Math.min(40, Math.max(1, Math.round(parseNum(structure.reps) || 1)));
         if (warmupMin > 0) {
-          steps.push(tcxStep("Échauffement", { type: "Time_t", value: Math.round(warmupMin * 60) }, "Active", structure.warmupPace));
+          steps.push(tcxStep(nextStepId++, compactTcxLabel("WU", warmupMin + " min", structure.warmupPace), { type: "Time_t", value: Math.round(warmupMin * 60) }, "Active"));
         }
         var workDuration = tcxDurationFromLabel(structure.workLabel, structure.workSec);
         if (!workDuration && parseNum(session.plannedKm) > 0) {
           workDuration = { type: "Distance_t", value: Math.round(parseNum(session.plannedKm) * 1000) };
         }
         var recoveryDuration = tcxDurationFromLabel(structure.recLabel, structure.recSec);
-        for (var i = 0; i < reps; i++) {
-          steps.push(tcxStep("Effort " + (i + 1) + "/" + reps, workDuration, "Active", structure.workPace));
-          if (i < reps - 1 && recoveryDuration) {
-            steps.push(tcxStep("Récupération " + (i + 1) + "/" + (reps - 1), recoveryDuration, "Resting", structure.recLabel));
-          }
+        var workName = compactTcxLabel("Eff", structure.workLabel, structure.workPace);
+        var recoveryName = compactTcxLabel("Rec", structure.recLabel, "");
+        if (reps > 1 && recoveryDuration) {
+          var repeatId = nextStepId++;
+          var repeatedWork = tcxStep(nextStepId++, workName, workDuration, "Active", "Child");
+          var repeatedRecovery = tcxStep(nextStepId++, recoveryName, recoveryDuration, "Resting", "Child");
+          steps.push(tcxRepeat(repeatId, reps - 1, [repeatedWork, repeatedRecovery]));
+          steps.push(tcxStep(nextStepId++, workName, workDuration, "Active"));
+        } else if (reps > 1) {
+          steps.push(tcxRepeat(nextStepId++, reps, [tcxStep(nextStepId++, workName, workDuration, "Active", "Child")]));
+        } else {
+          steps.push(tcxStep(nextStepId++, workName, workDuration, "Active"));
         }
         if (cooldownMin > 0) {
-          steps.push(tcxStep("Retour au calme", { type: "Time_t", value: Math.round(cooldownMin * 60) }, "Active", structure.cooldownPace));
+          steps.push(tcxStep(nextStepId++, compactTcxLabel("CD", cooldownMin + " min", structure.cooldownPace), { type: "Time_t", value: Math.round(cooldownMin * 60) }, "Active"));
         }
+        var workoutNotes = tcxWorkoutNotes(structure);
         return "    <Workout Sport=\"Running\">\n" +
-          "      <Name>" + xmlEscape(workoutName) + "</Name>\n" +
+          "      <Name>" + xmlEscape(tcxWorkoutName(workoutName)) + "</Name>\n" +
           steps.filter(Boolean).join("\n") + "\n" +
+          (workoutNotes ? "      <Notes>" + xmlEscape(workoutNotes) + "</Notes>\n" : "") +
           "    </Workout>";
       }
 
@@ -1642,8 +1710,9 @@
           showToast("Aucune séance à venir à exporter.");
           return;
         }
+        var usedNames = {};
         var workouts = sessions.map(function (s) {
-          return buildTCXWorkout(s, s.date + " " + s.title);
+          return buildTCXWorkout(s, tcxWorkoutName(s.date + " " + s.title, usedNames));
         });
         downloadFile(normText(plan.name).replace(/\s+/g, "_") + ".tcx", tcxDocument(workouts), "application/vnd.garmin.tcx+xml");
       };
