@@ -587,12 +587,24 @@
       background: var(--bg);
       border: 1px solid var(--border);
       color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
     }
     .surface-chip.active {
       background: var(--orange-soft);
-      border-color: var(--orange);
+      border-color: var(--surface-color);
       color: #fff;
+      box-shadow: 0 0 0 1px var(--surface-color);
     }
+    .surface-swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex: 0 0 10px;
+    }
+    .route-segment-line { cursor: grab; }
+    .route-segment-line:active { cursor: grabbing; }
     .wp-pin {
       width: 26px;
       height: 26px;
@@ -1051,7 +1063,9 @@
           routeDminus: 0,
           routeMinEle: 0,
           routeMaxEle: 0,
-          routeSource: "direct", // "osrm" | "direct"
+          routeSource: "direct", // "brouter" | "direct"
+          routeSurfaceSegments: [],
+          routeSurfaceFilter: "",
           eleSource: "estime", // "open-meteo" | "estime"
           autoVariants: []
         }
@@ -1060,6 +1074,9 @@
       var osmMap = null;
       var osmTileLayer = null;
       var osmRouteLine = null;
+      var osmRouteDrag = null;
+      var osmRouteSuppressClickUntil = 0;
+      var autoVariantGeneration = 0;
       var osmMarkersLayer = null;
       var osmAltLayers = null;
       var osmIsReady = false;
@@ -1141,6 +1158,7 @@
               state.plans = parsed.plans;
               state.expandedSessions = parsed.expandedSessions || {};
               if (parsed.loop) state.loop = Object.assign(state.loop, parsed.loop);
+              if (repairFutureCompletedSessions()) saveState();
               return;
             }
           } catch (e) {}
@@ -1519,15 +1537,93 @@
         showToast("Séance supprimée.");
       };
 
+      function xmlEscape(value) {
+        return String(value == null ? "" : value)
+          .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&apos;");
+      }
+
+      function tcxDurationFromLabel(label, fallbackSeconds) {
+        var text = String(label || "").toLowerCase().replace(/,/g, ".");
+        var match = text.match(/(\d+(?:\.\d+)?)\s*(km|m)\b/);
+        if (match) {
+          return { type: "Distance_t", value: Math.round(parseFloat(match[1]) * (match[2] === "km" ? 1000 : 1)) };
+        }
+        match = text.match(/\b(\d{1,2}):(\d{2})\b/);
+        if (match) return { type: "Time_t", value: parseInt(match[1], 10) * 60 + parseInt(match[2], 10) };
+        match = text.match(/(\d+(?:\.\d+)?)\s*(?:h|hr|heure|heures)\b/);
+        var seconds = match ? parseFloat(match[1]) * 3600 : 0;
+        if (!match) {
+          match = text.match(/(\d+(?:\.\d+)?)\s*min(?:ute)?s?\b(?:\s+(\d+(?:\.\d+)?)\s*(?:s|sec)?\b)?/);
+          if (match) seconds = parseFloat(match[1]) * 60 + parseFloat(match[2] || 0);
+        }
+        if (!match) {
+          match = text.match(/(\d+(?:\.\d+)?)\s*(?:s|sec|secs|seconde|secondes)\b/);
+          if (match) seconds = parseFloat(match[1]);
+        }
+        if (seconds > 0) return { type: "Time_t", value: Math.round(seconds) };
+        seconds = parseNum(fallbackSeconds);
+        return seconds > 0 ? { type: "Time_t", value: Math.round(seconds) } : null;
+      }
+
+      function tcxStep(name, duration, intensity, notes) {
+        if (!duration || duration.value <= 0) return "";
+        var unit = duration.type === "Distance_t" ? "Meters" : "Seconds";
+        return "      <Step>\n" +
+          "        <Name>" + xmlEscape(name) + "</Name>\n" +
+          "        <Duration xsi:type=\"" + duration.type + "\"><" + unit + ">" + duration.value + "</" + unit + "></Duration>\n" +
+          "        <Intensity>" + intensity + "</Intensity>\n" +
+          "        <Target xsi:type=\"None_t\"></Target>\n" +
+          (notes ? "        <Notes>" + xmlEscape(notes) + "</Notes>\n" : "") +
+          "      </Step>";
+      }
+
+      function buildTCXWorkout(session, workoutName) {
+        var structure = session.structure || defaultStructure(session.type, session.plannedKm);
+        var steps = [];
+        var warmupMin = parseNum(structure.warmupMin);
+        var cooldownMin = parseNum(structure.cooldownMin);
+        var reps = Math.min(40, Math.max(1, Math.round(parseNum(structure.reps) || 1)));
+        if (warmupMin > 0) {
+          steps.push(tcxStep("Échauffement", { type: "Time_t", value: Math.round(warmupMin * 60) }, "Active", structure.warmupPace));
+        }
+        var workDuration = tcxDurationFromLabel(structure.workLabel, structure.workSec);
+        if (!workDuration && parseNum(session.plannedKm) > 0) {
+          workDuration = { type: "Distance_t", value: Math.round(parseNum(session.plannedKm) * 1000) };
+        }
+        var recoveryDuration = tcxDurationFromLabel(structure.recLabel, structure.recSec);
+        for (var i = 0; i < reps; i++) {
+          steps.push(tcxStep("Effort " + (i + 1) + "/" + reps, workDuration, "Active", structure.workPace));
+          if (i < reps - 1 && recoveryDuration) {
+            steps.push(tcxStep("Récupération " + (i + 1) + "/" + (reps - 1), recoveryDuration, "Resting", structure.recLabel));
+          }
+        }
+        if (cooldownMin > 0) {
+          steps.push(tcxStep("Retour au calme", { type: "Time_t", value: Math.round(cooldownMin * 60) }, "Active", structure.cooldownPace));
+        }
+        return "    <Workout Sport=\"Running\">\n" +
+          "      <Name>" + xmlEscape(workoutName) + "</Name>\n" +
+          steps.filter(Boolean).join("\n") + "\n" +
+          "    </Workout>";
+      }
+
+      function tcxDocument(workouts) {
+        return '<?xml version="1.0" encoding="UTF-8"?>\n' +
+          '<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">\n' +
+          "  <Workouts>\n" + workouts.join("\n") + "\n  </Workouts>\n" +
+          "</TrainingCenterDatabase>";
+      }
+
       window.exportSingleSessionTCX = function (planId, sid) {
         var plan = state.plans.find(function (p) { return p.id === planId; });
         if (!plan) return;
         var s = plan.sessions.find(function (x) { return x.id === sid; });
         if (!s) return;
-        var xml = '<?xml version="1.0" encoding="UTF-8"?>\n' +
-          '<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">\n' +
-          '  <Workouts><Workout Sport="Running"><Name>' + escHtml(s.title) + '</Name></Workout></Workouts>\n' +
-          '</TrainingCenterDatabase>';
+        var xml = tcxDocument([buildTCXWorkout(s, s.title)]);
         downloadFile(normText(s.title).replace(/\s+/g, "_") + ".tcx", xml, "application/vnd.garmin.tcx+xml");
       };
 
@@ -1541,13 +1637,15 @@
       window.exportPlanTCX = function (planId) {
         var plan = state.plans.find(function (p) { return p.id === planId; });
         if (!plan) return;
-        var workouts = plan.sessions.filter(function (s) { return s.status !== "Réalisée"; }).map(function (s) {
-          return '    <Workout Sport="Running"><Name>' + escHtml(s.date + " " + s.title) + '</Name></Workout>';
-        }).join("\n");
-        var xml = '<?xml version="1.0" encoding="UTF-8"?>\n' +
-          '<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">\n' +
-          '  <Workouts>\n' + workouts + '\n  </Workouts>\n</TrainingCenterDatabase>';
-        downloadFile(normText(plan.name).replace(/\s+/g, "_") + ".tcx", xml, "application/vnd.garmin.tcx+xml");
+        var sessions = plan.sessions.filter(function (s) { return s.status !== "Réalisée"; });
+        if (!sessions.length) {
+          showToast("Aucune séance à venir à exporter.");
+          return;
+        }
+        var workouts = sessions.map(function (s) {
+          return buildTCXWorkout(s, s.date + " " + s.title);
+        });
+        downloadFile(normText(plan.name).replace(/\s+/g, "_") + ".tcx", tcxDocument(workouts), "application/vnd.garmin.tcx+xml");
       };
 
       window.exportPlanJSON = function (planId) {
@@ -1773,25 +1871,55 @@
         }];
       }
 
+      function activityMatchesSessionLegacy(act, sess) {
+        var actNorm = normText(act.title);
+        var sessionNorm = normText(sess.title);
+        var titleMatch = actNorm && sessionNorm &&
+          (actNorm.indexOf(sessionNorm.split(" ")[0]) !== -1 || sessionNorm.indexOf(actNorm.split(" ")[0]) !== -1);
+        var distClose = act.distanceKm > 0 && Math.abs(act.distanceKm - (sess.plannedKm || 0)) <= Math.max(2.5, (sess.plannedKm || 0) * 0.25);
+        return !!(titleMatch && distClose);
+      }
+
+      function repairFutureCompletedSessions() {
+        var now = new Date();
+        var today = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0") + "-" + String(now.getDate()).padStart(2, "0");
+        var repaired = 0;
+        state.plans.forEach(function (plan) {
+          plan.sessions.forEach(function (sess) {
+            if (sess.status !== "Réalisée" || !sess.date || sess.date <= today) return;
+            var importedActivity = state.activities.find(function (act) {
+              if (!act.date || act.date > today || act.date === sess.date || !activityMatchesSessionLegacy(act, sess)) return false;
+              return (!act.distanceKm || sess.actualKm === act.distanceKm) &&
+                (!act.dplusM || sess.actualDp === act.dplusM) &&
+                (!act.durationMin || sess.actualMin === act.durationMin) &&
+                (!act.avgHR || sess.avgHR === act.avgHR);
+            });
+            if (!importedActivity) return;
+            sess.status = "Planifiée";
+            sess.actualKm = 0;
+            sess.actualDp = 0;
+            sess.actualMin = 0;
+            sess.avgHR = 0;
+            repaired++;
+          });
+        });
+        return repaired;
+      }
+
       function matchActivitiesToPlans(incomingList) {
         var matched = 0;
+        var today = new Date().toISOString().slice(0, 10);
         incomingList.forEach(function (act) {
-          var actNorm = normText(act.title);
+          if (!act.date || act.date > today) return;
           state.plans.forEach(function (plan) {
             plan.sessions.forEach(function (sess) {
-              if (sess.status === "Réalisée") return;
-              var sameDay = sess.date === act.date;
-              var titleMatch = actNorm && normText(sess.title) &&
-                (actNorm.indexOf(normText(sess.title).split(" ")[0]) !== -1 || normText(sess.title).indexOf(actNorm.split(" ")[0]) !== -1);
-              var distClose = act.distanceKm > 0 && Math.abs(act.distanceKm - (sess.plannedKm || 0)) <= Math.max(2.5, (sess.plannedKm || 0) * 0.25);
-              if (sameDay || (titleMatch && distClose)) {
-                sess.status = "Réalisée";
-                sess.actualKm = act.distanceKm || sess.plannedKm;
-                sess.actualDp = act.dplusM || sess.plannedDp;
-                sess.actualMin = act.durationMin || sess.actualMin;
-                sess.avgHR = act.avgHR || sess.avgHR;
-                matched++;
-              }
+              if (sess.status === "Réalisée" || !sess.date || sess.date > today || sess.date !== act.date) return;
+              sess.status = "Réalisée";
+              sess.actualKm = act.distanceKm || sess.plannedKm;
+              sess.actualDp = act.dplusM || sess.plannedDp;
+              sess.actualMin = act.durationMin || sess.actualMin;
+              sess.avgHR = act.avgHR || sess.avgHR;
+              matched++;
             });
           });
         });
@@ -1843,11 +1971,19 @@
       // 13b. PLANIFICATEUR OPENSTREETMAP (Leaflet + OSRM + Open-Meteo + Fallback)
       // =========================================================================
       var SURFACE_META = {
-        route:     { label: "Route / Bitume",       paceFactor: 1.00, dpPerKm: 8,  breakdown: "90% bitume, 10% stabilisé" },
-        gravier:   { label: "Chemin / Gravier",     paceFactor: 1.06, dpPerKm: 14, breakdown: "70% gravier/stabilisé, 20% route, 10% sentier" },
-        sentier:   { label: "Sentier / Trail",      paceFactor: 1.15, dpPerKm: 28, breakdown: "75% sentier terre, 15% chemin, 10% bitume" },
-        mixte:     { label: "Mixte",                paceFactor: 1.10, dpPerKm: 20, breakdown: "40% route, 35% chemin, 25% sentier" },
-        technique: { label: "Technique / Dénivelé", paceFactor: 1.28, dpPerKm: 42, breakdown: "80% sentier technique/cailloux, 20% piste" }
+        route:     { label: "Route / Bitume",       color: "#193752", paceFactor: 1.00, dpPerKm: 8,  breakdown: "90% bitume, 10% stabilisé" },
+        gravier:   { label: "Chemin / Gravier",     color: "#d8c3a5", paceFactor: 1.06, dpPerKm: 14, breakdown: "70% gravier/stabilisé, 20% route, 10% sentier" },
+        sentier:   { label: "Sentier / Trail",      color: "#14532d", paceFactor: 1.15, dpPerKm: 28, breakdown: "75% sentier terre, 15% chemin, 10% bitume" },
+        mixte:     { label: "Mixte",                color: "#64748b", paceFactor: 1.10, dpPerKm: 20, breakdown: "40% route, 35% chemin, 25% sentier" },
+        technique: { label: "Technique / Dénivelé", color: "#dc2626", paceFactor: 1.28, dpPerKm: 42, breakdown: "80% sentier technique/cailloux, 20% piste" }
+      };
+
+      var ROUTE_SURFACE_META = {
+        paved: { label: "Revêtu / bitume", color: "#193752" },
+        gravel: { label: "Gravier / stabilisé", color: "#d8c3a5" },
+        natural: { label: "Terre / sentier", color: "#14532d" },
+        rocky: { label: "Rocheux", color: "#dc2626" },
+        unknown: { label: "Non renseigné", color: "#94a3b8" }
       };
 
       var OSM_LAYERS = {
@@ -1883,12 +2019,115 @@
         return sess ? { plan: plan, sess: sess } : null;
       }
 
+      function getBRouterUrl(waypoints, mode, surface) {
+        var seq = waypoints.slice();
+        if (mode === "loop") seq.push({ lat: waypoints[0].lat, lon: waypoints[0].lon });
+        var profiles = {
+          route: { name: "trekking" },
+          gravier: { name: "gravel", parameter: "prefer_unpaved_paths=true" },
+          sentier: { name: "hiking-mountain", parameter: "path_preference=8" },
+          mixte: { name: "trekking" },
+          technique: { name: "hiking-mountain", parameter: "path_preference=20" }
+        };
+        var profile = profiles[surface] || profiles.sentier;
+        var coordStr = seq.map(function (p) { return p.lon.toFixed(6) + "," + p.lat.toFixed(6); }).join("|");
+        var url = "https://brouter.de/brouter?lonlats=" + encodeURIComponent(coordStr) +
+          "&profile=" + encodeURIComponent(profile.name) + "&alternativeidx=0&format=geojson";
+        if (profile.parameter) url += "&profileparameter=" + encodeURIComponent(profile.parameter);
+        return url;
+      }
+
+      function prefetchAutoVariantDistance(variant, index, generation) {
+        if (typeof fetch !== "function") return;
+        return fetch(getBRouterUrl(variant.waypoints, state.loop.mode, state.loop.surface)).then(function (response) {
+          if (!response.ok) throw new Error("HTTP " + response.status);
+          return response.json();
+        }).then(function (data) {
+          var feature = data && data.features && data.features[0];
+          if (generation !== autoVariantGeneration || state.loop.autoVariants[index] !== variant || !feature) return;
+          var distanceKm = parseNum(feature.properties && feature.properties["track-length"]) / 1000;
+          if (!distanceKm && feature.geometry && feature.geometry.coordinates) {
+            distanceKm = computeTotalDistKm(feature.geometry.coordinates.map(function (point) { return { lat: point[1], lon: point[0] }; }));
+          }
+          if (!distanceKm) return;
+          variant.estDistKm = Math.round(distanceKm * 100) / 100;
+          variant.distanceExact = true;
+          saveState();
+          var badge = document.querySelector('[data-variant-distance="' + index + '"]');
+          if (badge) badge.textContent = variant.estDistKm.toFixed(2) + " km";
+        }).catch(function () {});
+      }
+
       function computeTotalDistKm(pts) {
         var m = 0;
         for (var i = 1; i < pts.length; i++) {
           m += haversineMeters(pts[i - 1].lat, pts[i - 1].lon, pts[i].lat, pts[i].lon);
         }
         return Math.round((m / 1000) * 100) / 100;
+      }
+
+      function classifyRouteSurface(wayTags) {
+        var match = String(wayTags || "").match(/(?:^|\s)surface=([^\s]+)/i);
+        if (!match) return "unknown";
+        var surface = match[1].toLowerCase();
+        if (/^(asphalt|paved|concrete|paving_stones|sett|cobblestone|unhewn_cobblestone|bricks|metal)$/.test(surface)) return "paved";
+        if (/^(gravel|fine_gravel|compacted|pebblestone|crushed_stone|chipseal)$/.test(surface)) return "gravel";
+        if (/^(rock|rocky|stone|scree|bare_rock)$/.test(surface)) return "rocky";
+        if (/^(ground|dirt|earth|grass|sand|mud|woodchips|snow|clay)$/.test(surface)) return "natural";
+        return "unknown";
+      }
+
+      function buildRouteSurfaceSegments(feature, pointCount) {
+        var messages = feature && feature.properties && feature.properties.messages;
+        if (!Array.isArray(messages) || messages.length < 2 || pointCount < 2) {
+          return pointCount >= 2 ? [{ start: 0, end: pointCount - 1, type: "unknown" }] : [];
+        }
+        var header = messages[0];
+        var lonCol = header.indexOf("Longitude");
+        var latCol = header.indexOf("Latitude");
+        var tagsCol = header.indexOf("WayTags");
+        if (lonCol < 0 || latCol < 0 || tagsCol < 0) {
+          return [{ start: 0, end: pointCount - 1, type: "unknown" }];
+        }
+
+        var routePoints = feature.geometry.coordinates;
+        var taggedPoints = [];
+        var searchFrom = 0;
+        for (var rowIndex = 1; rowIndex < messages.length; rowIndex++) {
+          var row = messages[rowIndex];
+          var lon = parseNum(row[lonCol]) / 1000000;
+          var lat = parseNum(row[latCol]) / 1000000;
+          var nearest = -1;
+          var nearestDistanceSq = Infinity;
+          for (var pointIndex = searchFrom; pointIndex < routePoints.length; pointIndex++) {
+            var dx = routePoints[pointIndex][0] - lon;
+            var dy = routePoints[pointIndex][1] - lat;
+            var distanceSq = dx * dx + dy * dy;
+            if (distanceSq < nearestDistanceSq) {
+              nearestDistanceSq = distanceSq;
+              nearest = pointIndex;
+            }
+          }
+          if (nearest >= 0 && nearestDistanceSq <= 0.00000001) {
+            taggedPoints.push({ index: nearest, type: classifyRouteSurface(row[tagsCol]) });
+            searchFrom = nearest;
+          }
+        }
+        if (!taggedPoints.length) return [{ start: 0, end: pointCount - 1, type: "unknown" }];
+
+        var segments = [];
+        for (var i = 0; i < taggedPoints.length; i++) {
+          var start = i === 0 ? 0 : taggedPoints[i].index;
+          var end = i + 1 < taggedPoints.length ? taggedPoints[i + 1].index : pointCount - 1;
+          if (end <= start) continue;
+          var previous = segments[segments.length - 1];
+          if (previous && previous.type === taggedPoints[i].type && previous.end === start) {
+            previous.end = end;
+          } else {
+            segments.push({ start: start, end: end, type: taggedPoints[i].type });
+          }
+        }
+        return segments.length ? segments : [{ start: 0, end: pointCount - 1, type: "unknown" }];
       }
 
       function interpolateDirectRoute(wps, isLoop) {
@@ -2010,22 +2249,22 @@
           state.loop.routeDminus = 0;
           state.loop.routeMinEle = 0;
           state.loop.routeMaxEle = 0;
+          state.loop.routeSurfaceSegments = [];
           saveState();
           updateOSMOverlays();
           if (afterDone) afterDone();
           return;
         }
 
-        var seq = wps.slice();
-        if (state.loop.mode === "loop") seq.push({ lat: wps[0].lat, lon: wps[0].lon });
+        var url = getBRouterUrl(wps, state.loop.mode, state.loop.surface);
 
-        var coordStr = seq.map(function (p) { return p.lon.toFixed(6) + "," + p.lat.toFixed(6); }).join(";");
-        var url = "https://router.project-osrm.org/route/v1/foot/" + coordStr + "?overview=full&geometries=geojson";
-
-        function finish(coords, distKm, src) {
+        function finish(coords, distKm, src, surfaceSegments) {
           state.loop.routeCoords = coords;
           state.loop.routeDistKm = distKm;
           state.loop.routeSource = src;
+          state.loop.routeSurfaceSegments = surfaceSegments && surfaceSegments.length
+            ? surfaceSegments
+            : (coords.length >= 2 ? [{ start: 0, end: coords.length - 1, type: "unknown" }] : []);
           fetchElevationForRoute(state.loop.routeCoords, function () {
             saveState();
             updateOSMOverlays();
@@ -2045,7 +2284,7 @@
           aborted = true;
           var fb = interpolateDirectRoute(wps, state.loop.mode === "loop");
           finish(fb, computeTotalDistKm(fb), "direct");
-        }, 4000);
+        }, 12000);
 
         fetch(url).then(function (r) {
           if (!r.ok) throw new Error("HTTP " + r.status);
@@ -2053,15 +2292,16 @@
         }).then(function (data) {
           if (aborted) return;
           clearTimeout(timer);
-          if (!data || data.code !== "Ok" || !data.routes || !data.routes[0]) {
-            throw new Error("Route OSRM vide");
+          var feature = data && data.features && data.features[0];
+          if (!feature || !feature.geometry || feature.geometry.type !== "LineString" || !feature.geometry.coordinates || feature.geometry.coordinates.length < 2) {
+            throw new Error("Trace de randonnée vide");
           }
-          var route = data.routes[0];
-          var pts = route.geometry.coordinates.map(function (c) {
-            return { lat: c[1], lon: c[0], ele: 0 };
+          var pts = feature.geometry.coordinates.map(function (c) {
+            return { lat: c[1], lon: c[0], ele: c.length > 2 ? c[2] : 0 };
           });
-          var distKm = Math.round((route.distance / 1000) * 100) / 100;
-          finish(pts, distKm, "osrm");
+          var distKm = parseNum(feature.properties && feature.properties["track-length"]) / 1000;
+          if (!distKm) distKm = computeTotalDistKm(pts);
+          finish(pts, Math.round(distKm * 100) / 100, "brouter", buildRouteSurfaceSegments(feature, pts.length));
         }).catch(function () {
           if (aborted) return;
           clearTimeout(timer);
@@ -2082,8 +2322,8 @@
         if (!el) return;
         var sm = SURFACE_META[state.loop.surface] || SURFACE_META.sentier;
         var estMin = estimateDurationMin(state.loop.routeDistKm, state.loop.routeDplus);
-        var srcBadge = state.loop.routeSource === "osrm"
-          ? '<span class="osm-status-badge ok">Routage OSRM piéton actif</span>'
+        var srcBadge = state.loop.routeSource === "brouter" || state.loop.routeSource === "osrm"
+          ? '<span class="osm-status-badge ok">Routage randonnée BRouter actif</span>'
           : '<span class="osm-status-badge warn">Tracé direct hors-ligne</span>';
         var eleBadge = state.loop.eleSource === "open-meteo"
           ? '<span class="osm-status-badge ok">Altitude Open-Meteo</span>'
@@ -2095,11 +2335,11 @@
           var sampleStep = Math.max(1, Math.floor(pts.length / 18));
           var labels = [], data = [];
           for (var i = 0; i < pts.length; i += sampleStep) {
-            labels.push(Math.round((i / Math.max(1, pts.length - 1)) * state.loop.routeDistKm * 10) / 10 + "k");
+            labels.push(Math.round((i / Math.max(1, pts.length - 1)) * state.loop.routeDistKm * 10) / 10 + " km");
             data.push(pts[i].ele || 0);
           }
           if (i - sampleStep !== pts.length - 1) {
-            labels.push(state.loop.routeDistKm + "k");
+            labels.push(state.loop.routeDistKm + " km");
             data.push(pts[pts.length - 1].ele || 0);
           }
           profileHtml = renderLineChartSVG(labels, [{ name: "Altitude", color: "#22c55e", data: data }], "tip-osm-ele", "m");
@@ -2107,7 +2347,7 @@
 
         el.innerHTML =
           '<div class="kpi-grid" style="margin-bottom:10px;">' +
-            '<div class="kpi"><div class="kpi-label">Distance</div><div class="kpi-value text-orange">' + (state.loop.routeDistKm || 0) + ' km</div><div class="kpi-sub">Cible : ' + (state.loop.distKm || 0) + ' km</div></div>' +
+            '<div class="kpi"><div class="kpi-label">Distance</div><div class="kpi-value text-orange">' + (state.loop.routeDistKm || 0).toFixed(2) + ' km</div><div class="kpi-sub">Cible : ' + (state.loop.distKm || 0) + ' km</div></div>' +
             '<div class="kpi"><div class="kpi-label">D+ / D-</div><div class="kpi-value text-green">+' + (state.loop.routeDplus || 0) + ' m</div><div class="kpi-sub">-' + (state.loop.routeDminus || 0) + ' m • Min ' + (state.loop.routeMinEle || 0) + ' / Max ' + (state.loop.routeMaxEle || 0) + ' m</div></div>' +
             '<div class="kpi"><div class="kpi-label">Durée estimée</div><div class="kpi-value text-blue">~' + estMin + ' min</div><div class="kpi-sub">' + escHtml(sm.label) + '</div></div>' +
             '<div class="kpi"><div class="kpi-label">Points / Mode</div><div class="kpi-value">' + (state.loop.waypoints.length) + '</div><div class="kpi-sub">' + (state.loop.mode === "loop" ? "Boucle fermée" : "Aller simple A→B") + '</div></div>' +
@@ -2150,6 +2390,7 @@
           osmAltLayers = window.L.layerGroup().addTo(osmMap);
 
           osmMap.on("click", function (ev) {
+            if (Date.now() < osmRouteSuppressClickUntil) return;
             if (osmMovingWaypointIdx !== null && state.loop.waypoints[osmMovingWaypointIdx]) {
               state.loop.waypoints[osmMovingWaypointIdx] = { lat: ev.latlng.lat, lon: ev.latlng.lng };
               osmMovingWaypointIdx = null;
@@ -2190,6 +2431,76 @@
         return (pLat - projLat) * (pLat - projLat) + (pLon - projLon) * (pLon - projLon);
       }
 
+      function routeWaypointInsertionIndex(lat, lon) {
+        var wps = state.loop.waypoints || [];
+        var bestIdx = wps.length;
+        var bestDist = Infinity;
+        var segCount = state.loop.mode === "loop" ? wps.length : wps.length - 1;
+        for (var i = 0; i < segCount; i++) {
+          var a = wps[i];
+          var b = wps[(i + 1) % wps.length];
+          var distance = distToSegmentSq(lat, lon, a.lat, a.lon, b.lat, b.lon);
+          if (distance < bestDist) {
+            bestDist = distance;
+            bestIdx = i + 1;
+          }
+        }
+        return bestIdx;
+      }
+
+      function insertRouteWaypoint(lat, lon, dragged) {
+        var bestIdx = routeWaypointInsertionIndex(lat, lon);
+        state.loop.waypoints.splice(bestIdx, 0, { lat: lat, lon: lon });
+        state.loop.autoVariants = [];
+        computeRouteFromWaypoints();
+        showToast(dragged ? "Point de passage ajouté : itinéraire recalculé." : "Point intermédiaire ajouté.");
+      }
+
+      function beginRoutePathDrag(ev) {
+        var original = ev.originalEvent;
+        if (!original || (original.button !== undefined && original.button !== 0) || osmMovingWaypointIdx !== null) return;
+        var pointer = routePointerCoordinates(original);
+        var isTouch = !!(original.touches || original.changedTouches);
+        osmRouteDrag = {
+          startLatLng: ev.latlng,
+          startX: pointer.clientX,
+          startY: pointer.clientY,
+          moved: false,
+          isTouch: isTouch,
+          mapDraggingEnabled: !!(osmMap.dragging && osmMap.dragging.enabled())
+        };
+        if (osmRouteDrag.mapDraggingEnabled) osmMap.dragging.disable();
+        document.addEventListener(isTouch ? "touchmove" : "mousemove", updateRoutePathDrag, isTouch ? { passive: false } : false);
+        document.addEventListener(isTouch ? "touchend" : "mouseup", finishRoutePathDrag, { once: true });
+      }
+
+      function routePointerCoordinates(ev) {
+        var pointer = ev.touches && ev.touches[0] ? ev.touches[0] : (ev.changedTouches && ev.changedTouches[0] ? ev.changedTouches[0] : ev);
+        return { clientX: pointer.clientX, clientY: pointer.clientY };
+      }
+
+      function updateRoutePathDrag(ev) {
+        if (!osmRouteDrag) return;
+        var pointer = routePointerCoordinates(ev);
+        var dx = pointer.clientX - osmRouteDrag.startX;
+        var dy = pointer.clientY - osmRouteDrag.startY;
+        if (dx * dx + dy * dy > 36) osmRouteDrag.moved = true;
+        if (osmRouteDrag.isTouch && osmRouteDrag.moved && ev.cancelable) ev.preventDefault();
+      }
+
+      function finishRoutePathDrag(ev) {
+        if (!osmRouteDrag) return;
+        var drag = osmRouteDrag;
+        osmRouteDrag = null;
+        document.removeEventListener(drag.isTouch ? "touchmove" : "mousemove", updateRoutePathDrag);
+        if (drag.mapDraggingEnabled && osmMap && osmMap.dragging) osmMap.dragging.enable();
+        if (!drag.moved || !osmMap) return;
+        var pointer = routePointerCoordinates(ev);
+        var target = osmMap.mouseEventToLatLng(pointer);
+        osmRouteSuppressClickUntil = Date.now() + 500;
+        insertRouteWaypoint(target.lat, target.lng, true);
+      }
+
       window.deleteWaypointAt = function (idx) {
         if (!state.loop.waypoints || !state.loop.waypoints[idx]) return;
         state.loop.waypoints.splice(idx, 1);
@@ -2215,38 +2526,49 @@
         // Tracé principal
         var pts = state.loop.routeCoords || [];
         if (pts.length >= 2) {
-          var latlngs = pts.map(function (p) { return [p.lat, p.lon]; });
-          osmRouteLine = window.L.polyline(latlngs, {
-            color: state.loop.routeSource === "osrm" ? "#f59e0b" : "#00c2ff",
-            weight: 6,
-            opacity: 0.92,
-            dashArray: state.loop.routeSource === "osrm" ? null : "6 6"
-          }).addTo(osmMap);
+          var segments = Array.isArray(state.loop.routeSurfaceSegments) && state.loop.routeSurfaceSegments.length
+            ? state.loop.routeSurfaceSegments
+            : [{ start: 0, end: pts.length - 1, type: "unknown" }];
+          var selectedSurface = state.loop.routeSurfaceFilter || "";
+          osmRouteLine = window.L.featureGroup().addTo(osmMap);
+          segments.forEach(function (segment) {
+            var start = Math.max(0, Math.min(pts.length - 1, parseInt(segment.start, 10) || 0));
+            var end = Math.max(start, Math.min(pts.length - 1, parseInt(segment.end, 10) || 0));
+            var segmentPts = pts.slice(start, end + 1);
+            if (segmentPts.length < 2) return;
+            var surface = ROUTE_SURFACE_META[segment.type] || ROUTE_SURFACE_META.unknown;
+            var highlighted = !selectedSurface || selectedSurface === segment.type;
+            var segmentLatLngs = segmentPts.map(function (p) { return [p.lat, p.lon]; });
+            osmRouteLine.addLayer(window.L.polyline(segmentLatLngs, {
+              color: "#ffffff",
+              weight: 11,
+              opacity: highlighted ? 0.75 : 0.25,
+              dashArray: state.loop.routeSource === "direct" ? "6 6" : null
+            }));
+            var routeSegmentLine = window.L.polyline(segmentLatLngs, {
+              color: surface.color,
+              weight: highlighted ? 7 : 4,
+              opacity: highlighted ? 0.96 : 0.2,
+              dashArray: state.loop.routeSource === "direct" ? "6 6" : null,
+              className: "route-segment-line"
+            });
+            routeSegmentLine.on("mousedown", beginRoutePathDrag);
+            routeSegmentLine.on("touchstart", beginRoutePathDrag);
+            osmRouteLine.addLayer(routeSegmentLine);
+          });
 
-          // Clic sur le tracé -> insertion d'un point de passage intermédiaire
+          // A click inserts a via point; dragging the line drops one at the destination.
           osmRouteLine.on("click", function (ev) {
-            if (window.L && window.L.DomEvent) window.L.DomEvent.stopPropagation(ev);
-            if (osmMovingWaypointIdx !== null) return;
-            var wps = state.loop.waypoints || [];
-            if (wps.length < 2) return;
-            var clickLat = ev.latlng.lat;
-            var clickLon = ev.latlng.lng;
-            var bestIdx = wps.length;
-            var bestDist = Infinity;
-            var segCount = state.loop.mode === "loop" ? wps.length : wps.length - 1;
-            for (var i = 0; i < segCount; i++) {
-              var a = wps[i];
-              var b = wps[(i + 1) % wps.length];
-              var d = distToSegmentSq(clickLat, clickLon, a.lat, a.lon, b.lat, b.lon);
-              if (d < bestDist) {
-                bestDist = d;
-                bestIdx = i + 1;
-              }
+            if (ev.originalEvent) {
+              ev.originalEvent.preventDefault();
+              ev.originalEvent.stopPropagation();
             }
-            state.loop.waypoints.splice(bestIdx, 0, { lat: clickLat, lon: clickLon });
-            state.loop.autoVariants = [];
-            computeRouteFromWaypoints();
-            showToast("Point intermédiaire #" + (bestIdx + 1) + " ajouté.");
+            if (Date.now() < osmRouteSuppressClickUntil) return;
+            if (osmMovingWaypointIdx !== null) return;
+            var lat = ev.latlng.lat;
+            var lon = ev.latlng.lng;
+            if (!state.loop.waypoints || state.loop.waypoints.length < 2) return;
+            insertRouteWaypoint(lat, lon, false);
           });
         }
 
@@ -2307,6 +2629,19 @@
         saveState();
         generateAutoOSMVariants(true);
         showToast("Sol : " + sm.label + " — nouvelles suggestions d'itinéraires générées.");
+      };
+
+      window.toggleRouteSurfaceFilter = function (surface) {
+        if (!ROUTE_SURFACE_META[surface]) return;
+        state.loop.routeSurfaceFilter = state.loop.routeSurfaceFilter === surface ? "" : surface;
+        saveState();
+        updateOSMOverlays();
+        var buttons = document.querySelectorAll(".route-surface-filter");
+        for (var i = 0; i < buttons.length; i++) {
+          var active = buttons[i].getAttribute("data-route-surface") === state.loop.routeSurfaceFilter;
+          buttons[i].classList.toggle("active", active);
+          buttons[i].setAttribute("aria-pressed", active ? "true" : "false");
+        }
       };
 
       window.onSelectLinkedSession = function (val) {
@@ -2372,6 +2707,8 @@
       };
 
       window.generateAutoOSMVariants = function (silent) {
+        autoVariantGeneration++;
+        var generation = autoVariantGeneration;
         var cLat = state.loop.waypoints.length > 0 ? state.loop.waypoints[0].lat : state.loop.centerLat;
         var cLon = state.loop.waypoints.length > 0 ? state.loop.waypoints[0].lon : state.loop.centerLon;
         var distKm = Math.max(2, state.loop.distKm || 12);
@@ -2431,6 +2768,9 @@
           };
         });
 
+        for (var variantIdx = 1; variantIdx < state.loop.autoVariants.length; variantIdx++) {
+          prefetchAutoVariantDistance(state.loop.autoVariants[variantIdx], variantIdx, generation);
+        }
         window.applyAutoOSMVariant(0, silent);
       };
 
@@ -2440,6 +2780,9 @@
         state.loop.selectedVariant = idx;
         state.loop.waypoints = v.waypoints.map(function (p) { return { lat: p.lat, lon: p.lon }; });
         computeRouteFromWaypoints(function () {
+          v.estDistKm = state.loop.routeDistKm;
+          v.distanceExact = true;
+          saveState();
           if (osmMap && osmRouteLine) {
             try { osmMap.fitBounds(osmRouteLine.getBounds(), { padding: [24, 24] }); } catch (e) {}
           }
@@ -2616,15 +2959,25 @@
 
         var surfaceChips = Object.keys(SURFACE_META).map(function (k) {
           var sm = SURFACE_META[k];
-          return '<button type="button" class="surface-chip ' + (state.loop.surface === k ? "active" : "") + '" onclick="setOSMSurface(\'' + k + '\')">' + escHtml(sm.label) + '</button>';
+          var active = state.loop.surface === k;
+          return '<button type="button" class="surface-chip ' + (active ? "active" : "") + '" style="--surface-color:' + sm.color + ';" aria-pressed="' + active + '" onclick="setOSMSurface(\'' + k + '\')">' +
+            '<span class="surface-swatch" style="background:' + sm.color + ';"></span>' + escHtml(sm.label) + '</button>';
+        }).join("");
+
+        var routeSurfaceLegend = Object.keys(ROUTE_SURFACE_META).map(function (k) {
+          var surface = ROUTE_SURFACE_META[k];
+          var active = state.loop.routeSurfaceFilter === k;
+          return '<button type="button" class="surface-chip route-surface-filter ' + (active ? "active" : "") + '" data-route-surface="' + k + '" style="--surface-color:' + surface.color + ';" aria-pressed="' + active + '" onclick="toggleRouteSurfaceFilter(\'' + k + '\')">' +
+            '<span class="surface-swatch" style="background:' + surface.color + ';"></span>' + escHtml(surface.label) + '</button>';
         }).join("");
 
         var variantsHtml = "";
         if (state.loop.autoVariants && state.loop.autoVariants.length > 0) {
           variantsHtml = '<div class="variant-grid">' + state.loop.autoVariants.map(function (v, idx) {
             var act = idx === state.loop.selectedVariant ? "active" : "";
+            var distanceText = v.distanceExact ? Number(v.estDistKm).toFixed(2) : Math.round(v.estDistKm * 10) / 10;
             return '<div class="variant-card ' + act + '" onclick="applyAutoOSMVariant(' + idx + ')">' +
-              '<div style="display:flex; justify-content:space-between; align-items:center;"><strong style="color:' + v.color + ';">' + escHtml(v.name) + '</strong><span class="badge badge-plan">~' + v.estDistKm + ' km</span></div>' +
+              '<div style="display:flex; justify-content:space-between; align-items:center;"><strong style="color:' + v.color + ';">' + escHtml(v.name) + '</strong><span class="badge badge-plan" data-variant-distance="' + idx + '">' + (v.distanceExact ? "" : "~") + distanceText + ' km</span></div>' +
               '<div class="muted" style="font-size:12px; margin-top:4px;">D+ cible : ~' + v.estDp + ' m</div>' +
             '</div>';
           }).join("") + '</div>';
@@ -2637,6 +2990,8 @@
               '<div class="row-actions">' +
                 '<button type="button" class="btn-sm" onclick="jumpOSMTo(47.1844, -1.5200, \'Bouguenais / St-Sébastien\')">Bouguenais</button>' +
                 '<button type="button" class="btn-sm" onclick="jumpOSMTo(45.8519, 2.5625, \'Condat-en-Combraille\')">Condat</button>' +
+                '<button type="button" class="btn-sm" onclick="jumpOSMTo(44.542308, 4.015287, \'Chaptines / Thines\')">Chaptines / Thines</button>' +
+                '<button type="button" class="btn-sm" onclick="jumpOSMTo(47.2131, -1.4983, \'Île Pinette\')">Île Pinette</button>' +
                 '<button type="button" class="btn-sm btn-blue" onclick="useGPSLocation()">Me géolocaliser</button>' +
               '</div>' +
             '</div>' +
@@ -2656,6 +3011,10 @@
                     '<strong style="color:var(--text);">Chargement de la carte OpenStreetMap…</strong>' +
                     '<span>Clique ensuite sur la carte pour placer tes points de passage.</span>' +
                   '</div>' +
+                '</div>' +
+                '<div style="margin-top:8px;">' +
+                  '<div class="muted" style="font-size:11px; font-weight:700; text-transform:uppercase;">Nature réelle cartographiée</div>' +
+                  '<div class="surface-chips">' + routeSurfaceLegend + '</div>' +
                 '</div>' +
                 variantsHtml +
               '</div>' +
@@ -2679,7 +3038,7 @@
                     '</select>' +
                   '</div>' +
                   '<div style="margin-bottom:10px;">' +
-                    '<div class="muted" style="font-size:11px; font-weight:700; text-transform:uppercase;">Nature du sol</div>' +
+                    '<div class="muted" style="font-size:11px; font-weight:700; text-transform:uppercase;">Terrain de référence (estimation)</div>' +
                     '<div class="surface-chips">' + surfaceChips + '</div>' +
                   '</div>' +
                   '<button type="button" class="btn-primary" style="width:100%;" onclick="exportOSMGPX()">Télécharger le GPX (FR245)</button>' +
