@@ -883,6 +883,20 @@
           </select>
         </div>
       </div>
+      <div class="form-grid" style="grid-template-columns: 1fr 1fr; margin-top:10px;">
+        <div class="field">
+          <label for="np-vma">VMA actuelle (km/h)</label>
+          <input id="np-vma" type="number" min="5" max="30" step="0.1" placeholder="Ex: 15.0" />
+        </div>
+        <div class="field">
+          <label for="np-vma-target">VMA cible (km/h)</label>
+          <input id="np-vma-target" type="number" min="5" max="30" step="0.1" placeholder="Ex: 16.0" />
+        </div>
+        <div class="field">
+          <label for="np-goal-pace">Allure objectif (min/km)</label>
+          <input id="np-goal-pace" type="text" inputmode="numeric" placeholder="Ex: 5:30" />
+        </div>
+      </div>
       <div class="modal-footer">
         <button type="button" onclick="closeModal('modal-new-plan')">Annuler</button>
         <button type="button" class="btn-primary" onclick="createNewPlan()">Créer l'onglet</button>
@@ -1401,6 +1415,9 @@
         var dp = parseNum(document.getElementById("np-dplus").value) || 800;
         var date = document.getElementById("np-date").value || "2027-06-15";
         var freq = parseInt(document.getElementById("np-freq").value, 10) || 3;
+        var vmaKmh = parseNum(document.getElementById("np-vma").value);
+        var targetVmaKmh = parseNum(document.getElementById("np-vma-target").value);
+        var goalPace = (document.getElementById("np-goal-pace").value || "").trim();
         var id = "plan-" + Date.now();
         state.plans.push({
           id: id,
@@ -1409,6 +1426,9 @@
           dplusM: dp,
           raceDate: date,
           sessionsPerWeek: freq,
+          vmaKmh: vmaKmh,
+          targetVmaKmh: targetVmaKmh,
+          goalPace: goalPace,
           sessions: [
             { id: "s-" + Date.now() + "-1", date: "2027-01-05", week: 1, title: "Endurance fondamentale", type: "EF", status: "Planifiée", plannedKm: Math.round(dist * 0.35), plannedDp: Math.round(dp * 0.25), actualKm: 0, actualDp: 0, actualMin: 0, avgHR: 0, splits: [], structure: defaultStructure("EF", dist * 0.35) },
             { id: "s-" + Date.now() + "-2", date: "2027-01-08", week: 1, title: "Seuil / Côtes", type: "Seuil", status: "Planifiée", plannedKm: Math.round(dist * 0.4), plannedDp: Math.round(dp * 0.4), actualKm: 0, actualDp: 0, actualMin: 0, avgHR: 0, splits: [], structure: defaultStructure("Seuil", dist * 0.4) }
@@ -1424,7 +1444,7 @@
       window.updatePlanParam = function (planId, key, val) {
         var plan = state.plans.find(function (p) { return p.id === planId; });
         if (!plan) return;
-        plan[key] = (key === "distanceKm" || key === "dplusM" || key === "sessionsPerWeek") ? parseNum(val) : val;
+        plan[key] = (key === "distanceKm" || key === "dplusM" || key === "sessionsPerWeek" || key === "vmaKmh" || key === "targetVmaKmh") ? parseNum(val) : val;
         saveState();
         renderTabs();
       };
@@ -1599,7 +1619,34 @@
         return candidate;
       }
 
-      function garminExecutableStep(stepOrder, name, duration, stepType, childStepId) {
+      function getPaceIntensityBand(session, stepKind) {
+        if (stepKind === "warmup" || stepKind === "cooldown") return [0.60, 0.70];
+        if (stepKind === "recovery") return [0.55, 0.65];
+        if (session.type === "Seuil") return [0.85, 0.90];
+        if (session.type === "D+") return [0.95, 1.05];
+        if (session.type === "EF" || session.type === "SL") return [0.65, 0.75];
+        return [0.80, 0.90];
+      }
+
+      function formatPaceFromSpeed(speedMps) {
+        var totalSeconds = Math.round(1000 / speedMps);
+        return Math.floor(totalSeconds / 60) + ":" + String(totalSeconds % 60).padStart(2, "0");
+      }
+
+      function garminPaceTarget(vmaKmh, intensityBand) {
+        var vma = parseNum(vmaKmh);
+        if (vma <= 0) return null;
+        var lowSpeed = Math.round(vma * intensityBand[0] / 3.6 * 1000) / 1000;
+        var highSpeed = Math.round(vma * intensityBand[1] / 3.6 * 1000) / 1000;
+        if (lowSpeed <= 0 || highSpeed <= lowSpeed) return null;
+        return {
+          lowSpeed: lowSpeed,
+          highSpeed: highSpeed,
+          label: formatPaceFromSpeed(highSpeed) + "–" + formatPaceFromSpeed(lowSpeed) + "/km"
+        };
+      }
+
+      function garminExecutableStep(stepOrder, name, duration, stepType, childStepId, paceTarget) {
         if (!duration || duration.value <= 0) return null;
         var isDistance = duration.type === "Distance_t";
         return {
@@ -1608,14 +1655,16 @@
           stepOrder: stepOrder,
           stepType: { stepTypeId: stepType.id, stepTypeKey: stepType.key },
           childStepId: childStepId,
-          description: name,
+          description: name + (paceTarget ? " (" + paceTarget.label + ")" : ""),
           endCondition: isDistance
             ? { conditionTypeId: 3, conditionTypeKey: "distance" }
             : { conditionTypeId: 2, conditionTypeKey: "time" },
           endConditionValue: duration.value,
-          targetType: { workoutTargetTypeId: 1, workoutTargetTypeKey: "no.target" },
-          targetValueOne: null,
-          targetValueTwo: null
+          targetType: paceTarget
+            ? { workoutTargetTypeId: 6, workoutTargetTypeKey: "pace.zone" }
+            : { workoutTargetTypeId: 1, workoutTargetTypeKey: "no.target" },
+          targetValueOne: paceTarget ? paceTarget.lowSpeed : null,
+          targetValueTwo: paceTarget ? paceTarget.highSpeed : null
         };
       }
 
@@ -1627,21 +1676,26 @@
           stepType: { stepTypeId: 6, stepTypeKey: "repeat" },
           childStepId: childStepId,
           numberOfIterations: repetitions,
+          endCondition: { conditionTypeId: 7, conditionTypeKey: "iterations" },
+          endConditionValue: repetitions,
           workoutSteps: workoutSteps,
           smartRepeat: false
         };
       }
 
-      function garminWorkoutDescription(structure) {
+      function garminWorkoutDescription(structure, plan) {
         return [
           structure.warmupPace && "Warm-up: " + structure.warmupPace,
           (structure.workLabel || structure.workPace) && "Effort: " + [structure.workLabel, structure.workPace].filter(Boolean).join(" / "),
           structure.recLabel && "Recovery: " + structure.recLabel,
-          structure.cooldownPace && "Cool-down: " + structure.cooldownPace
+          structure.cooldownPace && "Cool-down: " + structure.cooldownPace,
+          plan && plan.vmaKmh > 0 && "VMA actuelle: " + plan.vmaKmh + " km/h",
+          plan && plan.targetVmaKmh > 0 && "VMA cible: " + plan.targetVmaKmh + " km/h",
+          plan && plan.goalPace && "Allure objectif: " + plan.goalPace + "/km"
         ].filter(Boolean).join(" | ");
       }
 
-      function buildGarminWorkout(session, workoutName) {
+      function buildGarminWorkout(session, workoutName, plan) {
         var structure = session.structure || defaultStructure(session.type, session.plannedKm);
         var steps = [];
         var stepOrder = 1;
@@ -1650,7 +1704,8 @@
         var cooldownMin = parseNum(structure.cooldownMin);
         var reps = Math.min(40, Math.max(1, Math.round(parseNum(structure.reps) || 1)));
         if (warmupMin > 0) {
-          steps.push(garminExecutableStep(stepOrder++, garminStepName("WU", warmupMin + " min", structure.warmupPace), { type: "Time_t", value: Math.round(warmupMin * 60) }, { id: 1, key: "warmup" }, null));
+          var warmupTarget = garminPaceTarget(plan && plan.vmaKmh, getPaceIntensityBand(session, "warmup"));
+          steps.push(garminExecutableStep(stepOrder++, garminStepName("WU", warmupMin + " min", structure.warmupPace), { type: "Time_t", value: Math.round(warmupMin * 60) }, { id: 1, key: "warmup" }, null, warmupTarget));
         }
         var workDuration = garminDurationFromLabel(structure.workLabel, structure.workSec);
         if (!workDuration && parseNum(session.plannedKm) > 0) {
@@ -1659,28 +1714,30 @@
         var recoveryDuration = garminDurationFromLabel(structure.recLabel, structure.recSec);
         var workName = garminStepName("Eff", structure.workLabel, structure.workPace);
         var recoveryName = garminStepName("Rec", structure.recLabel, "");
+        var workTarget = garminPaceTarget(plan && plan.vmaKmh, getPaceIntensityBand(session, "work"));
+        var recoveryTarget = garminPaceTarget(plan && plan.vmaKmh, getPaceIntensityBand(session, "recovery"));
         if (reps > 1 && recoveryDuration) {
           var repeatChildId = nextChildStepId++;
           var repeatOrder = stepOrder++;
-          var repeatedWork = garminExecutableStep(stepOrder++, workName, workDuration, { id: 3, key: "interval" }, repeatChildId);
-          var repeatedRecovery = garminExecutableStep(stepOrder++, recoveryName, recoveryDuration, { id: 4, key: "recovery" }, repeatChildId);
-          steps.push(garminRepeatStep(repeatOrder, repeatChildId, reps - 1, [repeatedWork, repeatedRecovery].filter(Boolean)));
-          steps.push(garminExecutableStep(stepOrder++, workName, workDuration, { id: 3, key: "interval" }, null));
+          var repeatedWork = garminExecutableStep(stepOrder++, workName, workDuration, { id: 3, key: "interval" }, repeatChildId, workTarget);
+          var repeatedRecovery = garminExecutableStep(stepOrder++, recoveryName, recoveryDuration, { id: 4, key: "recovery" }, repeatChildId, recoveryTarget);
+          steps.push(garminRepeatStep(repeatOrder, repeatChildId, reps, [repeatedWork, repeatedRecovery].filter(Boolean)));
         } else if (reps > 1) {
           var repeatChildId = nextChildStepId++;
           var repeatOrder = stepOrder++;
-          var repeatedWork = garminExecutableStep(stepOrder++, workName, workDuration, { id: 3, key: "interval" }, repeatChildId);
+          var repeatedWork = garminExecutableStep(stepOrder++, workName, workDuration, { id: 3, key: "interval" }, repeatChildId, workTarget);
           steps.push(garminRepeatStep(repeatOrder, repeatChildId, reps, [repeatedWork].filter(Boolean)));
         } else {
-          steps.push(garminExecutableStep(stepOrder++, workName, workDuration, { id: 3, key: "interval" }, null));
+          steps.push(garminExecutableStep(stepOrder++, workName, workDuration, { id: 3, key: "interval" }, null, workTarget));
         }
         if (cooldownMin > 0) {
-          steps.push(garminExecutableStep(stepOrder++, garminStepName("CD", cooldownMin + " min", structure.cooldownPace), { type: "Time_t", value: Math.round(cooldownMin * 60) }, { id: 2, key: "cooldown" }, null));
+          var cooldownTarget = garminPaceTarget(plan && plan.vmaKmh, getPaceIntensityBand(session, "cooldown"));
+          steps.push(garminExecutableStep(stepOrder++, garminStepName("CD", cooldownMin + " min", structure.cooldownPace), { type: "Time_t", value: Math.round(cooldownMin * 60) }, { id: 2, key: "cooldown" }, null, cooldownTarget));
         }
         var runningSport = { sportTypeId: 1, sportTypeKey: "running" };
         return {
           workoutName: garminWorkoutName(workoutName),
-          description: garminWorkoutDescription(structure),
+          description: garminWorkoutDescription(structure, plan),
           sportType: runningSport,
           workoutSegments: [{
             segmentOrder: 1,
@@ -1695,7 +1752,7 @@
         if (!plan) return;
         var s = plan.sessions.find(function (x) { return x.id === sid; });
         if (!s) return;
-        var workout = buildGarminWorkout(s, s.title);
+        var workout = buildGarminWorkout(s, s.title, plan);
         downloadFile(normText(s.title).replace(/\s+/g, "_") + ".json", JSON.stringify(workout, null, 2), "application/json");
       };
 
@@ -1717,7 +1774,7 @@
         var usedNames = {};
         sessions.forEach(function (s) {
           var workoutName = garminWorkoutName(s.date + " " + s.title, usedNames);
-          var workout = buildGarminWorkout(s, workoutName);
+          var workout = buildGarminWorkout(s, workoutName, plan);
           var filename = normText(s.date + "_" + s.title).replace(/\s+/g, "_") + ".json";
           downloadFile(filename, JSON.stringify(workout, null, 2), "application/json");
         });
@@ -3165,9 +3222,11 @@
           var detailRow = "";
           if (isExp) {
             var st = s.structure;
+            var workPaceTarget = garminPaceTarget(plan.vmaKmh, getPaceIntensityBand(s, "work"));
+            var workPaceText = workPaceTarget ? workPaceTarget.label : st.workPace;
             detailRow = '<tr><td colspan="6" style="background:var(--bg); padding:10px;">' +
               '<div class="struct-row warmup"><strong>Échauffement</strong><span>' + st.warmupMin + ' min</span><span>' + escHtml(st.warmupPace) + '</span><span class="muted">Progressif</span></div>' +
-              '<div class="struct-row active"><strong>Corps / Intervalles</strong><span>' + st.reps + ' × ' + escHtml(st.workLabel) + '</span><span>' + escHtml(st.workPace) + '</span><span class="muted">Cible FR245</span></div>' +
+              '<div class="struct-row active"><strong>Corps / Intervalles</strong><span>' + st.reps + ' × ' + escHtml(st.workLabel) + '</span><span>' + escHtml(workPaceText) + '</span><span class="muted">Cible FR245</span></div>' +
               '<div class="struct-row recovery"><strong>Récupération</strong><span>' + escHtml(st.recLabel) + '</span><span>Souple</span><span class="muted">Entre blocs</span></div>' +
               '<div class="struct-row cooldown"><strong>Retour au calme</strong><span>' + st.cooldownMin + ' min</span><span>' + escHtml(st.cooldownPace) + '</span><span class="muted">Hydratation</span></div>' +
             '</td></tr>';
@@ -3203,6 +3262,9 @@
               '<div class="field"><label>D+ cible (m)</label><input type="number" value="' + plan.dplusM + '" onchange="updatePlanParam(\'' + escHtml(plan.id) + '\', \'dplusM\', this.value)" /></div>' +
               '<div class="field"><label>Date course</label><input type="date" value="' + escHtml(plan.raceDate) + '" onchange="updatePlanParam(\'' + escHtml(plan.id) + '\', \'raceDate\', this.value)" /></div>' +
               '<div class="field"><label>Séances / sem</label><input type="number" min="1" max="7" value="' + plan.sessionsPerWeek + '" onchange="updatePlanParam(\'' + escHtml(plan.id) + '\', \'sessionsPerWeek\', this.value)" /></div>' +
+              '<div class="field"><label>VMA actuelle (km/h)</label><input type="number" min="5" max="30" step="0.1" value="' + (plan.vmaKmh || "") + '" onchange="updatePlanParam(\'' + escHtml(plan.id) + '\', \'vmaKmh\', this.value)" /></div>' +
+              '<div class="field"><label>VMA cible (km/h)</label><input type="number" min="5" max="30" step="0.1" value="' + (plan.targetVmaKmh || "") + '" onchange="updatePlanParam(\'' + escHtml(plan.id) + '\', \'targetVmaKmh\', this.value)" /></div>' +
+              '<div class="field"><label>Allure objectif (min/km)</label><input type="text" inputmode="numeric" value="' + escHtml(plan.goalPace || "") + '" placeholder="5:30" onchange="updatePlanParam(\'' + escHtml(plan.id) + '\', \'goalPace\', this.value)" /></div>' +
             '</div>' +
           '</section>' +
           '<section class="card">' +
