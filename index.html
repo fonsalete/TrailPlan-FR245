@@ -926,8 +926,8 @@
           <input id="np-vma-target" type="number" min="5" max="30" step="0.1" placeholder="Ex: 16.0" />
         </div>
         <div class="field">
-          <label for="np-goal-pace">Allure objectif (min/km)</label>
-          <input id="np-goal-pace" type="text" inputmode="numeric" placeholder="Ex: 5:30" />
+          <label for="np-goal-pace">Allure objectif (min,sec/km)</label>
+          <input id="np-goal-pace" type="text" inputmode="decimal" placeholder="Ex: 5,30" />
         </div>
       </div>
       <div class="modal-footer">
@@ -3092,7 +3092,7 @@
       // 14. RENDU DES ONGLETS & VUES
       // =========================================================================
       function parseGoalPaceSeconds(value) {
-        var match = String(value || "").trim().match(/^(\d{1,2}):([0-5]\d)$/);
+        var match = String(value || "").trim().match(/^(\d{1,2})[:,.]([0-5]\d)$/);
         return match ? parseInt(match[1], 10) * 60 + parseInt(match[2], 10) : 0;
       }
 
@@ -3781,7 +3781,7 @@
               '<div class="field"><label>Séances / sem</label><input type="number" min="1" max="7" value="' + plan.sessionsPerWeek + '" onchange="updatePlanParam(\'' + escHtml(plan.id) + '\', \'sessionsPerWeek\', this.value)" /></div>' +
               '<div class="field"><label>VMA actuelle (km/h)</label><input type="number" min="5" max="30" step="0.1" value="' + (plan.vmaKmh || "") + '" onchange="updatePlanParam(\'' + escHtml(plan.id) + '\', \'vmaKmh\', this.value)" /></div>' +
               '<div class="field"><label>VMA cible (km/h)</label><input type="number" min="5" max="30" step="0.1" value="' + (plan.targetVmaKmh || "") + '" onchange="updatePlanParam(\'' + escHtml(plan.id) + '\', \'targetVmaKmh\', this.value)" /></div>' +
-              '<div class="field"><label>Allure objectif (min/km)</label><input type="text" inputmode="numeric" value="' + escHtml(plan.goalPace || "") + '" placeholder="5:30" onchange="updatePlanParam(\'' + escHtml(plan.id) + '\', \'goalPace\', this.value)" /></div>' +
+              '<div class="field"><label>Allure objectif (min,sec/km)</label><input type="text" inputmode="decimal" value="' + escHtml(plan.goalPace || "") + '" placeholder="5,30" onchange="updatePlanParam(\'' + escHtml(plan.id) + '\', \'goalPace\', this.value)" /></div>' +
             '</div>' +
           '</section>' +
           '<section class="card">' +
