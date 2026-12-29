@@ -573,6 +573,28 @@
       background: radial-gradient(circle at center, #141e2b 0%, #0b0f14 100%);
       z-index: 0;
     }
+    .city-search-controls {
+      display: flex;
+      flex: 1 1 300px;
+      min-width: min(100%, 260px);
+      gap: 8px;
+    }
+    .city-search-controls input {
+      flex: 1 1 auto;
+      min-width: 0;
+      min-height: 36px;
+      padding: 6px 10px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .city-search-results {
+      display: grid;
+      gap: 4px;
+      margin-top: 8px;
+    }
+    .city-search-results button { justify-content: flex-start; text-align: left; white-space: normal; }
     .osm-status-badge {
       display: inline-flex;
       align-items: center;
@@ -829,10 +851,6 @@
           <button type="button" class="btn-primary btn-sm" style="margin-top:6px; width:100%;" onclick="importPastedText()">Importer le texte collé</button>
         </div>
       </div>
-      <div class="row-actions" style="margin-top:12px;">
-        <button type="button" class="btn-green" style="flex:1;" onclick="loadDemoCSV()">Charger démo (Condat-en-Combraille)</button>
-        <button type="button" class="btn-blue" style="flex:1;" onclick="loadDemoGPX()">Tester import GPX (démo fractionné)</button>
-      </div>
       <div id="import-log-area"></div>
       <div class="modal-footer">
         <button type="button" class="btn-danger btn-sm" onclick="clearAllActivities()">Vider les activités</button>
@@ -1062,12 +1080,6 @@
       };
 
       var STORAGE_KEY = "trailplan_fr245_offline_v1";
-      var COACH_LOCATIONS = [
-        { id: "bouguenais", label: "Bouguenais / St-Sébastien", shortLabel: "Bouguenais", lat: 47.1844, lon: -1.5200 },
-        { id: "condat", label: "Condat-en-Combraille", shortLabel: "Condat", lat: 45.8519, lon: 2.5625 },
-        { id: "chaptines", label: "Chaptines / Thines", shortLabel: "Chaptines / Thines", lat: 44.542308, lon: 4.015287 },
-        { id: "pinette", label: "Île Pinette", shortLabel: "Île Pinette", lat: 47.2131, lon: -1.4983 }
-      ];
 
       // =========================================================================
       // 3. ÉTAT INITIAL
@@ -1085,8 +1097,8 @@
         },
         expandedSessions: {},
         loop: {
-          centerLat: 47.1844,
-          centerLon: -1.5200,
+          centerLat: 46.603354,
+          centerLon: 1.888334,
           distKm: 12,
           targetDp: 200,
           profile: "vallonne",
@@ -1126,6 +1138,8 @@
       var osmMovingWaypointIdx = null;
       var reconcileQueue = [];
       var toastTimer = null;
+      var osmCitySearchResults = [];
+      var lastOsmCitySearchAt = 0;
 
       function defaultStructure(type, plannedKm) {
         if (type === "Seuil") {
@@ -1386,34 +1400,6 @@
       window.togglePasteBox = function () {
         var box = document.getElementById("paste-box");
         if (box) box.style.display = box.style.display === "none" ? "block" : "none";
-      };
-
-      window.loadDemoCSV = function () {
-        state.activities = [
-          { id: "d1", date: "2026-12-25", title: "Condat-en-Combraille Trail", distanceKm: 32.42, dplusM: 679, durationMin: 213, avgHR: 137, hasGPX: false, splits: [] },
-          { id: "d2", date: "2026-12-22", title: "Condat-en-Combraille Course à pied", distanceKm: 16.22, dplusM: 241, durationMin: 92, avgHR: 147, hasGPX: false, splits: [] },
-          { id: "d3", date: "2026-12-20", title: "Condat-en-Combraille Course à pied", distanceKm: 8.75, dplusM: 122, durationMin: 46, avgHR: 144, hasGPX: false, splits: [] }
-        ];
-        saveState();
-        renderAll();
-        showToast("Données de démo (Condat-en-Combraille) chargées.");
-      };
-
-      window.loadDemoGPX = function () {
-        state.activities.unshift({
-          id: "gpx-demo-" + Date.now(),
-          date: "2026-12-06",
-          title: "Fractionné Forget (démo GPX)",
-          distanceKm: 7.19,
-          dplusM: 29,
-          durationMin: 40,
-          avgHR: 144,
-          hasGPX: true,
-          splits: []
-        });
-        saveState();
-        renderAll();
-        showToast("GPX de démo importé.");
       };
 
       window.clearAllActivities = function () {
@@ -2847,12 +2833,56 @@
         renderAll();
       };
 
-      window.jumpOSMTo = function (lat, lon, label) {
-        state.loop.centerLat = lat;
-        state.loop.centerLon = lon;
+      window.searchOSMCity = function () {
+        var input = document.getElementById("osm-city-query");
+        var results = document.getElementById("osm-city-results");
+        var query = input && input.value ? input.value.trim() : "";
+        if (!query || query.length < 2) {
+          if (results) results.textContent = "Saisis au moins deux caractères.";
+          return;
+        }
+        if (typeof fetch !== "function") {
+          if (results) results.textContent = "La recherche de ville nécessite une connexion internet.";
+          return;
+        }
+        var waitMs = Math.max(0, 1100 - (Date.now() - lastOsmCitySearchAt));
+        if (waitMs > 0) {
+          showToast("Attends un instant avant une nouvelle recherche.");
+          return;
+        }
+        lastOsmCitySearchAt = Date.now();
+        if (results) results.textContent = "Recherche…";
+        var url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q=" + encodeURIComponent(query);
+        fetch(url, { headers: { "Accept-Language": navigator.language || "fr" } }).then(function (response) {
+          if (!response.ok) throw new Error("HTTP " + response.status);
+          return response.json();
+        }).then(function (matches) {
+          osmCitySearchResults = Array.isArray(matches) ? matches.filter(function (match) {
+            return Number.isFinite(parseFloat(match.lat)) && Number.isFinite(parseFloat(match.lon));
+          }) : [];
+          if (!results) return;
+          if (!osmCitySearchResults.length) {
+            results.textContent = "Aucun lieu trouvé.";
+            return;
+          }
+          results.innerHTML = osmCitySearchResults.map(function (match, index) {
+            return '<button type="button" class="btn-sm" onclick="selectOSMCity(' + index + ')">' + escHtml(match.display_name) + '</button>';
+          }).join("");
+        }).catch(function () {
+          if (results) results.textContent = "Recherche indisponible pour le moment.";
+        });
+      };
+
+      window.selectOSMCity = function (index) {
+        var match = osmCitySearchResults[index];
+        if (!match) return;
+        state.loop.centerLat = parseFloat(match.lat);
+        state.loop.centerLon = parseFloat(match.lon);
         saveState();
-        if (osmMap) osmMap.setView([lat, lon], 13);
-        showToast("Carte centrée sur " + label);
+        if (osmMap) osmMap.setView([state.loop.centerLat, state.loop.centerLon], 13);
+        var results = document.getElementById("osm-city-results");
+        if (results) results.textContent = match.display_name;
+        showToast("Carte centrée sur " + match.display_name + ".");
       };
 
       window.undoLastWaypoint = function () {
@@ -3291,11 +3321,6 @@
             });
           }
         }
-        var locationText = "Sites habituels : " + COACH_LOCATIONS.map(function (location) { return location.label; }).join(", ") +
-          ". Adapter les séances au terrain : " + Object.keys(SURFACE_META).map(function (key) { return SURFACE_META[key].label; }).join(", ") + ".";
-        if (guidelines.indexOf("sites habituels :") === -1) {
-          suggestions.push({ id: "local-route-context", title: "Ajouter les lieux et terrains habituels", text: locationText });
-        }
         return suggestions.filter(function (suggestion) { return dismissed.indexOf(suggestion.id) === -1; });
       }
 
@@ -3332,15 +3357,6 @@
         }
         saveState();
         renderAll();
-      };
-
-      window.openCoachLocation = function (lat, lon, label) {
-        state.loop.centerLat = lat;
-        state.loop.centerLon = lon;
-        state.activeTab = "carte";
-        saveState();
-        renderAll();
-        showToast("Carte centrée sur " + label + ".");
       };
 
       function renderCoachSettings() {
@@ -3403,10 +3419,6 @@
         var planContextHtml = state.plans.map(function (plan) {
           return '<div class="coach-context-row"><strong>' + escHtml(plan.name) + '</strong><span>' + escHtml(coachPlanContext(plan)) + '</span></div>';
         }).join("");
-        var locationHtml = COACH_LOCATIONS.map(function (location) {
-          return '<div class="coach-context-row"><strong>' + escHtml(location.label) + '</strong><span>' + location.lat + ', ' + location.lon + '</span>' +
-            '<button type="button" class="btn-sm" onclick="openCoachLocation(' + location.lat + ', ' + location.lon + ', \'' + escHtml(location.label) + '\')">Carte</button></div>';
-        }).join("");
         var surfaceHtml = Object.keys(SURFACE_META).map(function (key) {
           var surface = SURFACE_META[key];
           return '<div class="coach-context-row"><strong>' + escHtml(surface.label) + '</strong><span>' + escHtml(surface.breakdown) + '</span></div>';
@@ -3453,7 +3465,6 @@
           '</div>' +
           '<div>' +
             '<section class="card"><h2 class="card-title">Objectifs et séances</h2>' + planContextHtml + '<div style="margin-top:10px;">' + trainingTypes + '</div></section>' +
-            '<section class="card"><h2 class="card-title">Lieux habituels</h2>' + locationHtml + '</section>' +
             '<section class="card"><h2 class="card-title">Terrains connus</h2>' + surfaceHtml + '</section>' +
             '<section class="card"><h2 class="card-title">Itinéraire courant</h2>' +
               '<div class="coach-context-row"><strong>Réglages</strong><span>' + escHtml(currentSurface.label) + ' · ' + (state.loop.mode === "loop" ? "boucle" : "aller simple") + ' · ' + escHtml(currentLayer.name) + ' · ' + state.loop.routeDistKm + ' km / +' + state.loop.routeDplus + ' m</span></div>' +
@@ -3514,7 +3525,7 @@
 
         var actsHtml = "";
         if (state.activities.length === 0) {
-          actsHtml = '<p class="muted" style="margin:0;">Aucune activité importée. Clique sur <strong>+ Importer CSV / GPX</strong> ou charge la démo de Condat-en-Combraille.</p>';
+          actsHtml = '<p class="muted" style="margin:0;">Aucune activité importée. Utilise <strong>+ Importer CSV / GPX</strong> pour ajouter ton historique.</p>';
         } else {
           actsHtml = '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Activité</th><th>Distance</th><th>D+</th><th>Durée</th><th>FC</th><th>Source</th></tr></thead><tbody>';
           state.activities.slice(0, 10).forEach(function (a) {
@@ -3555,7 +3566,7 @@
             '</div>' +
           '</section>' +
           '<section class="card">' +
-            '<h2 class="card-title"><span>Activités récentes</span><button type="button" class="btn-sm btn-green" onclick="loadDemoCSV()">Démo Condat</button></h2>' +
+            '<h2 class="card-title">Activités récentes</h2>' +
             actsHtml +
           '</section>';
       }
@@ -3580,9 +3591,6 @@
         }).join("");
 
 
-        var locationButtons = COACH_LOCATIONS.map(function (location) {
-          return '<button type="button" class="btn-sm" onclick="jumpOSMTo(' + location.lat + ', ' + location.lon + ', \'' + escHtml(location.label) + '\')">' + escHtml(location.shortLabel) + '</button>';
-        }).join("");
         var routeSurfaceLegend = Object.keys(ROUTE_SURFACE_META).map(function (k) {
           var surface = ROUTE_SURFACE_META[k];
           var active = state.loop.routeSurfaceFilter === k;
@@ -3607,10 +3615,15 @@
             '<div class="card-title">' +
               '<span>Planificateur OpenStreetMap</span>' +
               '<div class="row-actions">' +
-                locationButtons +
+                '<form class="city-search-controls" onsubmit="event.preventDefault(); searchOSMCity();">' +
+                  '<input id="osm-city-query" type="search" placeholder="Rechercher une ville…" aria-label="Nom de ville" autocomplete="off" />' +
+                  '<button type="submit" class="btn-sm btn-blue">Rechercher</button>' +
+                '</form>' +
                 '<button type="button" class="btn-sm btn-blue" onclick="useGPSLocation()">Me géolocaliser</button>' +
               '</div>' +
             '</div>' +
+            '<div id="osm-city-results" class="city-search-results" aria-live="polite"></div>' +
+            '<div class="muted" style="font-size:10px;">Recherche géographique © OpenStreetMap contributors</div>' +
             '<div id="osm-fallback-msg" class="osm-fallback-banner" style="display:none;"></div>' +
             '<div class="osm-layout">' +
               '<div>' +
