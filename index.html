@@ -3186,6 +3186,9 @@
       };
 
       function buildAdaptiveProgram(plan) {
+        var currentVmaKmh = parseNum(plan.vmaKmh);
+        var targetVmaKmh = parseNum(plan.targetVmaKmh);
+        var goalPace = String(plan.goalPace || "").trim();
         var today = new Date();
         var todayIso = today.getFullYear() + "-" + String(today.getMonth() + 1).padStart(2, "0") + "-" + String(today.getDate()).padStart(2, "0");
         var weeksToRace = plan.raceDate ? Math.max(0, Math.ceil((Date.parse(plan.raceDate + "T00:00:00") - today.getTime()) / 604800000)) : 12;
@@ -3198,8 +3201,8 @@
         var loadAdjustment = history.count >= Math.max(6, (plan.sessionsPerWeek || 3) * 3) && volumeRatio >= 0.8
           ? 1
           : (history.count <= 2 || (plannedWeeklyKm > 0 && volumeRatio < 0.6) ? -1 : 0);
-        var vmaGap = plan.vmaKmh > 0 && plan.targetVmaKmh > 0 ? (plan.targetVmaKmh - plan.vmaKmh) / plan.vmaKmh : 0;
-        var goalPaceSeconds = parseGoalPaceSeconds(plan.goalPace);
+        var vmaGap = currentVmaKmh > 0 && targetVmaKmh > 0 ? (targetVmaKmh - currentVmaKmh) / currentVmaKmh : 0;
+        var goalPaceSeconds = parseGoalPaceSeconds(goalPace);
         var goalSpeedKmh = goalPaceSeconds > 0 ? 3600 / goalPaceSeconds : 0;
         var recentSpeedKmh = history.averagePaceSeconds > 0 ? 3600 / history.averagePaceSeconds : 0;
         var performanceGap = recentSpeedKmh > 0 && goalSpeedKmh > 0 ? goalSpeedKmh / recentSpeedKmh - 1 : 0;
@@ -3219,7 +3222,7 @@
             structure.workSec = durationMinutes * 60;
             structure.recLabel = "1 min 30 trot";
             structure.recSec = 90;
-            structure.workPace = plan.vmaKmh > 0 ? formatPaceBandFromVma(plan.vmaKmh, 0.85, 0.90) + " (85–90 % VMA)" : "Allure soutenue et régulière";
+            structure.workPace = currentVmaKmh > 0 ? formatPaceBandFromVma(currentVmaKmh, 0.85, 0.90) + " (85–90 % VMA)" : "Allure soutenue et régulière";
             qualityIndex++;
           } else if (sessionType === "D+") {
             var hillDuration = weeksToRace <= 4 ? 45 : 60;
@@ -3234,9 +3237,9 @@
           } else if (!structure.workLabel) {
             structure = Object.assign(structure, defaultStructure(sessionType, session.plannedKm));
           }
-          if (plan.vmaKmh > 0 && (sessionType === "EF" || sessionType === "SL")) {
+          if (currentVmaKmh > 0 && (sessionType === "EF" || sessionType === "SL")) {
             var easyBand = [0.65, 0.75];
-            structure.workPace = formatPaceBandFromVma(plan.vmaKmh, easyBand[0], easyBand[1]) + " (VMA)";
+            structure.workPace = formatPaceBandFromVma(currentVmaKmh, easyBand[0], easyBand[1]) + " (VMA)";
           }
           return {
             sessionId: session.id,
@@ -3249,9 +3252,9 @@
         return {
           planId: plan.id,
           generatedAt: Date.now(),
-          vmaKmh: plan.vmaKmh || 0,
-          targetVmaKmh: plan.targetVmaKmh || 0,
-          goalPace: plan.goalPace || "",
+          vmaKmh: currentVmaKmh,
+          targetVmaKmh: targetVmaKmh,
+          goalPace: goalPace,
           activityCount: state.activities.length,
           weeksToRace: weeksToRace,
           goalSpeedKmh: goalSpeedKmh,
@@ -3297,8 +3300,11 @@
         var program = state.coachSettings.pendingProgram;
         if (!program) return;
         var plan = state.plans.find(function (item) { return item.id === program.planId; });
-        if (!plan || plan.vmaKmh !== program.vmaKmh || plan.targetVmaKmh !== program.targetVmaKmh ||
-            plan.goalPace !== program.goalPace || state.activities.length !== program.activityCount) {
+        var currentVmaKmh = plan ? parseNum(plan.vmaKmh) : 0;
+        var targetVmaKmh = plan ? parseNum(plan.targetVmaKmh) : 0;
+        var goalPace = plan ? String(plan.goalPace || "").trim() : "";
+        if (!plan || currentVmaKmh !== program.vmaKmh || targetVmaKmh !== program.targetVmaKmh ||
+          goalPace !== program.goalPace || state.activities.length !== program.activityCount) {
           state.coachSettings.pendingProgram = null;
           saveState();
           renderAll();
