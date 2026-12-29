@@ -1079,7 +1079,9 @@
         coachSettings: {
           guidelines: "Priorité : développer la VMA progressivement et durablement. Utiliser la VMA actuelle du plan comme référence pour les allures. Respecter les récupérations et adapter l'allure au dénivelé et au terrain.",
           customNotes: "",
-          dismissedSuggestions: []
+          dismissedSuggestions: [],
+          selectedPlanId: "",
+          pendingProgram: null
         },
         expandedSessions: {},
         loop: {
@@ -1652,6 +1654,7 @@
       function getPaceIntensityBand(session, stepKind) {
         if (stepKind === "warmup" || stepKind === "cooldown") return [0.60, 0.70];
         if (stepKind === "recovery") return [0.55, 0.65];
+        if (session.type === "D+" && stepKind === "work") return null;
         if (session.type === "Seuil") return [0.85, 0.90];
         if (session.type === "D+") return [0.95, 1.05];
         if (session.type === "EF" || session.type === "SL") return [0.65, 0.75];
@@ -1665,7 +1668,7 @@
 
       function garminPaceTarget(vmaKmh, intensityBand) {
         var vma = parseNum(vmaKmh);
-        if (vma <= 0) return null;
+        if (vma <= 0 || !intensityBand) return null;
         var lowSpeed = Math.round(vma * intensityBand[0] / 3.6 * 1000) / 1000;
         var highSpeed = Math.round(vma * intensityBand[1] / 3.6 * 1000) / 1000;
         if (lowSpeed <= 0 || highSpeed <= lowSpeed) return null;
@@ -1931,6 +1934,15 @@
         return Math.round(parseNum(s));
       }
 
+      function parseDurationSeconds(val) {
+        if (!val) return 0;
+        var s = String(val).trim();
+        var parts = s.split(":");
+        if (parts.length === 3) return Math.round(parseNum(parts[0]) * 3600 + parseNum(parts[1]) * 60 + parseNum(parts[2]));
+        if (parts.length === 2) return Math.round(parseNum(parts[0]) * 60 + parseNum(parts[1]));
+        return Math.round(parseNum(s) * 60);
+      }
+
       function parseGarminCSV(text) {
         var lines = String(text || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n").filter(function (l) { return l.trim().length > 0; });
         if (lines.length < 2) return [];
@@ -1949,6 +1961,7 @@
         var cDist = findCol(["distance"]);
         var cDur = findCol(["duree", "duration", "temps de deplacement"]);
         var cHR = findCol(["frequence cardiaque moyenne", "avg hr", "average hr"]);
+        var cMaxHR = findCol(["frequence cardiaque maximale", "max hr", "maximum hr"]);
         var cDP = findCol(["ascension totale", "total ascent", "elevation gain"]);
 
         var items = [];
@@ -1960,7 +1973,9 @@
           var distKm = cDist >= 0 ? parseNum(cols[cDist]) : 0;
           var dpM = cDP >= 0 ? parseNum(cols[cDP]) : 0;
           var durMin = cDur >= 0 ? parseDurationMin(cols[cDur]) : 0;
+          var durationSeconds = cDur >= 0 ? parseDurationSeconds(cols[cDur]) : 0;
           var avgHR = cHR >= 0 ? Math.round(parseNum(cols[cHR])) : 0;
+          var maxHR = cMaxHR >= 0 ? Math.round(parseNum(cols[cMaxHR])) : 0;
           if (!distKm && !durMin && !rawDate) continue;
           items.push({
             id: "csv-" + dateIso + "-" + r + "-" + Math.round(distKm * 100),
@@ -1971,7 +1986,9 @@
             distanceKm: Math.round(distKm * 100) / 100,
             dplusM: Math.round(dpM),
             durationMin: durMin,
+            durationSeconds: durationSeconds,
             avgHR: avgHR,
+            maxHR: maxHR,
             hasGPX: false,
             splits: []
           });
@@ -1989,7 +2006,7 @@
         var timeEl = doc.getElementsByTagName("time")[0];
         var dateIso = (timeEl && timeEl.textContent ? timeEl.textContent.slice(0, 10) : new Date().toISOString().slice(0, 10));
 
-        var distM = 0, dp = 0, prevLat = null, prevLon = null, prevEle = null, hrSum = 0, hrCount = 0;
+        var distM = 0, dp = 0, prevLat = null, prevLon = null, prevEle = null, hrSum = 0, hrCount = 0, maxHR = 0;
         var firstMs = null, lastMs = null;
         for (var i = 0; i < trkpts.length; i++) {
           var pt = trkpts[i];
@@ -2015,10 +2032,11 @@
           var hrNode = pt.getElementsByTagName("gpxtpx:hr")[0] || pt.getElementsByTagName("ns3:hr")[0] || pt.getElementsByTagName("hr")[0];
           if (hrNode) {
             var hr = parseNum(hrNode.textContent);
-            if (hr > 30 && hr < 240) { hrSum += hr; hrCount++; }
+            if (hr > 30 && hr < 240) { hrSum += hr; hrCount++; maxHR = Math.max(maxHR, hr); }
           }
         }
-        var durMin = (firstMs !== null && lastMs !== null && lastMs > firstMs) ? Math.round((lastMs - firstMs) / 60000) : 0;
+        var durationSeconds = (firstMs !== null && lastMs !== null && lastMs > firstMs) ? Math.round((lastMs - firstMs) / 1000) : 0;
+        var durMin = durationSeconds ? Math.round(durationSeconds / 60) : 0;
         return [{
           id: "gpx-" + Date.now() + "-" + Math.floor(Math.random() * 1000),
           date: dateIso,
@@ -2028,7 +2046,9 @@
           distanceKm: Math.round((distM / 1000) * 100) / 100,
           dplusM: Math.round(dp),
           durationMin: durMin,
+          durationSeconds: durationSeconds,
           avgHR: hrCount ? Math.round(hrSum / hrCount) : 0,
+          maxHR: maxHR,
           hasGPX: true,
           splits: []
         }];
@@ -2107,10 +2127,18 @@
           }
           if (existingIdx !== -1) {
             var cur = state.activities[existingIdx];
+            var enriched = false;
             if (item.hasGPX && !cur.hasGPX) {
               cur.hasGPX = true;
-              cur.dplusM = item.dplusM || cur.dplusM;
-              cur.avgHR = item.avgHR || cur.avgHR;
+              enriched = true;
+            }
+            ["durationSeconds", "durationMin", "avgHR", "maxHR", "dplusM"].forEach(function (field) {
+              if (item[field] > 0 && (!cur[field] || (field === "maxHR" && item[field] > cur[field]))) {
+                cur[field] = item[field];
+                enriched = true;
+              }
+            });
+            if (enriched) {
               merged++;
             } else {
               dupes++;
@@ -3012,9 +3040,232 @@
       // =========================================================================
       // 14. RENDU DES ONGLETS & VUES
       // =========================================================================
-      function getCoachPlan() {
-        return state.plans.find(function (plan) { return plan.id === state.activeTab; }) || state.plans[0] || null;
+      function parseGoalPaceSeconds(value) {
+        var match = String(value || "").trim().match(/^(\d{1,2}):([0-5]\d)$/);
+        return match ? parseInt(match[1], 10) * 60 + parseInt(match[2], 10) : 0;
       }
+
+      function formatPaceBandFromVma(vmaKmh, minPercent, maxPercent) {
+        var slowSeconds = Math.round(3600 / (vmaKmh * minPercent));
+        var fastSeconds = Math.round(3600 / (vmaKmh * maxPercent));
+        function format(seconds) {
+          return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+        }
+        return format(fastSeconds) + "–" + format(slowSeconds) + "/km";
+      }
+
+      function getCoachPerformanceSnapshot() {
+        var cutoff = new Date();
+        cutoff.setDate(cutoff.getDate() - 28);
+        var cutoffDate = cutoff.toISOString().slice(0, 10);
+        var recent = state.activities.filter(function (activity) {
+          return activity.date >= cutoffDate && activity.distanceKm > 0 && activity.durationMin > 0;
+        });
+        var totalKm = recent.reduce(function (sum, activity) { return sum + activity.distanceKm; }, 0);
+        var totalMinutes = recent.reduce(function (sum, activity) { return sum + activity.durationMin; }, 0);
+        var longestRunKm = recent.reduce(function (longest, activity) { return Math.max(longest, activity.distanceKm); }, 0);
+        var averagePaceSeconds = totalKm > 0 ? Math.round(totalMinutes * 60 / totalKm) : 0;
+        return {
+          count: recent.length,
+          totalKm: Math.round(totalKm * 10) / 10,
+          weeklyKm: Math.round(totalKm / 4 * 10) / 10,
+          longestRunKm: Math.round(longestRunKm * 10) / 10,
+          averagePaceSeconds: averagePaceSeconds
+        };
+      }
+
+      function estimateVmaFromPerformance(distanceKm, durationSeconds) {
+        if (!(distanceKm > 0) || !(durationSeconds > 0)) return 0;
+        var durationMinutes = durationSeconds / 60;
+        var speedMetersPerMinute = distanceKm * 1000 / durationMinutes;
+        var oxygenCost = -4.60 + 0.182258 * speedMetersPerMinute + 0.000104 * speedMetersPerMinute * speedMetersPerMinute;
+        var vo2Fraction = 0.8 + 0.1894393 * Math.exp(-0.012778 * durationMinutes) + 0.2989558 * Math.exp(-0.1932605 * durationMinutes);
+        var estimatedVo2Max = oxygenCost / vo2Fraction;
+        var discriminant = 0.182258 * 0.182258 - 4 * 0.000104 * (-4.60 - estimatedVo2Max);
+        if (!(discriminant > 0)) return 0;
+        var vmaMetersPerMinute = (-0.182258 + Math.sqrt(discriminant)) / (2 * 0.000104);
+        return vmaMetersPerMinute * 0.06;
+      }
+
+      function analyzeVmaFromActivities() {
+        var cutoff = new Date();
+        cutoff.setDate(cutoff.getDate() - 120);
+        var cutoffDate = cutoff.toISOString().slice(0, 10);
+        var efforts = state.activities.filter(function (activity) {
+          var durationSeconds = activity.durationSeconds || (activity.durationMin || 0) * 60;
+          var maxHR = parseNum(activity.maxHR);
+          var avgHR = parseNum(activity.avgHR);
+          var ascentPerKm = activity.distanceKm > 0 ? (activity.dplusM || 0) / activity.distanceKm : Infinity;
+          var activityType = normText((activity.type || "") + " " + (activity.title || ""));
+          var isRunning = /course a pied|running|trail|course officielle|test vma/.test(activityType);
+          if (!isRunning || !activity.date || activity.date < cutoffDate || activity.distanceKm < 3 || activity.distanceKm > 15 ||
+              durationSeconds < 8 * 60 || durationSeconds > 100 * 60 || ascentPerKm > 25 || maxHR < 100 || avgHR / maxHR < 0.88) return false;
+          return estimateVmaFromPerformance(activity.distanceKm, durationSeconds) > 0;
+        }).map(function (activity) {
+          var durationSeconds = activity.durationSeconds || activity.durationMin * 60;
+          return {
+            date: activity.date,
+            title: activity.title,
+            distanceKm: activity.distanceKm,
+            avgHR: activity.avgHR,
+            maxHR: activity.maxHR,
+            vmaKmh: estimateVmaFromPerformance(activity.distanceKm, durationSeconds)
+          };
+        }).sort(function (a, b) { return a.vmaKmh - b.vmaKmh; });
+        if (!efforts.length) return { estimateKmh: 0, confidence: "indisponible", efforts: [] };
+        var middle = Math.floor(efforts.length / 2);
+        var estimateKmh = efforts.length % 2
+          ? efforts[middle].vmaKmh
+          : (efforts[middle - 1].vmaKmh + efforts[middle].vmaKmh) / 2;
+        return {
+          estimateKmh: Math.round(estimateKmh * 10) / 10,
+          confidence: efforts.length >= 4 ? "modérée" : "faible",
+          efforts: efforts
+        };
+      }
+
+      window.applyVmaEstimate = function (planId, estimateKmh) {
+        var plan = state.plans.find(function (item) { return item.id === planId; });
+        if (!plan || !(estimateKmh > 0)) return;
+        plan.vmaKmh = estimateKmh;
+        state.coachSettings.pendingProgram = null;
+        saveState();
+        renderAll();
+        showToast("VMA estimée appliquée : " + estimateKmh.toFixed(1) + " km/h.");
+      };
+
+      function buildAdaptiveProgram(plan) {
+        var today = new Date();
+        var todayIso = today.getFullYear() + "-" + String(today.getMonth() + 1).padStart(2, "0") + "-" + String(today.getDate()).padStart(2, "0");
+        var weeksToRace = plan.raceDate ? Math.max(0, Math.ceil((Date.parse(plan.raceDate + "T00:00:00") - today.getTime()) / 604800000)) : 12;
+        var history = getCoachPerformanceSnapshot();
+        var upcomingFourWeekSessions = plan.sessions.filter(function (session) {
+          return session.status !== "Réalisée" && session.date >= todayIso && session.date <= new Date(today.getTime() + 28 * 86400000).toISOString().slice(0, 10);
+        });
+        var plannedWeeklyKm = upcomingFourWeekSessions.reduce(function (sum, session) { return sum + (session.plannedKm || 0); }, 0) / 4;
+        var volumeRatio = plannedWeeklyKm > 0 ? history.weeklyKm / plannedWeeklyKm : 1;
+        var loadAdjustment = history.count >= Math.max(6, (plan.sessionsPerWeek || 3) * 3) && volumeRatio >= 0.8
+          ? 1
+          : (history.count <= 2 || (plannedWeeklyKm > 0 && volumeRatio < 0.6) ? -1 : 0);
+        var vmaGap = plan.vmaKmh > 0 && plan.targetVmaKmh > 0 ? (plan.targetVmaKmh - plan.vmaKmh) / plan.vmaKmh : 0;
+        var goalPaceSeconds = parseGoalPaceSeconds(plan.goalPace);
+        var goalSpeedKmh = goalPaceSeconds > 0 ? 3600 / goalPaceSeconds : 0;
+        var recentSpeedKmh = history.averagePaceSeconds > 0 ? 3600 / history.averagePaceSeconds : 0;
+        var performanceGap = recentSpeedKmh > 0 && goalSpeedKmh > 0 ? goalSpeedKmh / recentSpeedKmh - 1 : 0;
+        var progressionAdjustment = vmaGap >= 0.05 && performanceGap < 0.2 ? 1 : 0;
+        var futureSessions = plan.sessions.filter(function (session) {
+          return session.status !== "Réalisée" && (!session.date || session.date >= todayIso);
+        }).slice(0, 8);
+        var qualityIndex = 0;
+        var recommendations = futureSessions.map(function (session) {
+          var structure = Object.assign({}, session.structure || defaultStructure(session.type, session.plannedKm));
+          var sessionType = session.type || "EF";
+          if (sessionType === "Seuil") {
+            var durationMinutes = performanceGap >= 0.2 ? 2 : (weeksToRace <= 6 ? 3 : 2);
+            var reps = Math.max(4, Math.min(8, 5 + loadAdjustment + progressionAdjustment + Math.floor(qualityIndex / 3)));
+            structure.reps = reps;
+            structure.workLabel = durationMinutes + " min";
+            structure.workSec = durationMinutes * 60;
+            structure.recLabel = "1 min 30 trot";
+            structure.recSec = 90;
+            structure.workPace = plan.vmaKmh > 0 ? formatPaceBandFromVma(plan.vmaKmh, 0.85, 0.90) + " (85–90 % VMA)" : "Allure soutenue et régulière";
+            qualityIndex++;
+          } else if (sessionType === "D+") {
+            var hillDuration = weeksToRace <= 4 ? 45 : 60;
+            var hillReps = Math.max(5, Math.min(10, 7 + loadAdjustment + progressionAdjustment + Math.floor(qualityIndex / 3)));
+            structure.reps = hillReps;
+            structure.workLabel = hillDuration + " s côte";
+            structure.workSec = hillDuration;
+            structure.recLabel = "1 min 30 récupération en descente";
+            structure.recSec = 90;
+            structure.workPace = "Effort soutenu en côte, relâché en descente";
+            qualityIndex++;
+          } else if (!structure.workLabel) {
+            structure = Object.assign(structure, defaultStructure(sessionType, session.plannedKm));
+          }
+          if (plan.vmaKmh > 0 && (sessionType === "EF" || sessionType === "SL")) {
+            var easyBand = [0.65, 0.75];
+            structure.workPace = formatPaceBandFromVma(plan.vmaKmh, easyBand[0], easyBand[1]) + " (VMA)";
+          }
+          return {
+            sessionId: session.id,
+            title: session.title,
+            date: session.date,
+            type: sessionType,
+            structure: structure
+          };
+        });
+        return {
+          planId: plan.id,
+          generatedAt: Date.now(),
+          vmaKmh: plan.vmaKmh || 0,
+          targetVmaKmh: plan.targetVmaKmh || 0,
+          goalPace: plan.goalPace || "",
+          activityCount: state.activities.length,
+          weeksToRace: weeksToRace,
+          goalSpeedKmh: goalSpeedKmh,
+          recentSpeedKmh: recentSpeedKmh,
+          performanceGap: performanceGap,
+          plannedWeeklyKm: plannedWeeklyKm,
+          volumeRatio: volumeRatio,
+          history: history,
+          recommendations: recommendations
+        };
+      }
+
+      function getCoachPlan() {
+        return state.plans.find(function (plan) { return plan.id === state.coachSettings.selectedPlanId; }) ||
+          state.plans.find(function (plan) { return plan.id === state.activeTab; }) || state.plans[0] || null;
+      }
+
+      window.selectCoachPlan = function (planId) {
+        state.coachSettings.selectedPlanId = planId;
+        state.coachSettings.pendingProgram = null;
+        saveState();
+        renderAll();
+      };
+
+      window.generateCoachProgram = function () {
+        var plan = getCoachPlan();
+        if (!plan) { showToast("Crée un objectif avant de générer un programme."); return; }
+        if (!(plan.vmaKmh > 0) && !parseGoalPaceSeconds(plan.goalPace)) {
+          showToast("Renseigne la VMA actuelle ou l'allure objectif dans les paramètres du plan.");
+          return;
+        }
+        var program = buildAdaptiveProgram(plan);
+        if (!program.recommendations.length) {
+          showToast("Aucune séance future à adapter pour cet objectif.");
+          return;
+        }
+        state.coachSettings.pendingProgram = program;
+        saveState();
+        renderAll();
+      };
+
+      window.applyCoachProgram = function () {
+        var program = state.coachSettings.pendingProgram;
+        if (!program) return;
+        var plan = state.plans.find(function (item) { return item.id === program.planId; });
+        if (!plan || plan.vmaKmh !== program.vmaKmh || plan.targetVmaKmh !== program.targetVmaKmh ||
+            plan.goalPace !== program.goalPace || state.activities.length !== program.activityCount) {
+          state.coachSettings.pendingProgram = null;
+          saveState();
+          renderAll();
+          showToast("Les données ont changé. Génère à nouveau le programme.");
+          return;
+        }
+        var applied = 0;
+        program.recommendations.forEach(function (recommendation) {
+          var session = plan.sessions.find(function (item) { return item.id === recommendation.sessionId; });
+          if (!session || session.status === "Réalisée") return;
+          session.structure = Object.assign({}, recommendation.structure);
+          applied++;
+        });
+        state.coachSettings.pendingProgram = null;
+        saveState();
+        renderAll();
+        showToast(applied + " séances adaptées à l'objectif et aux performances récentes.");
+      };
 
       function coachPlanContext(plan) {
         if (!plan) return "Aucun objectif enregistré.";
@@ -3093,6 +3344,13 @@
       };
 
       function renderCoachSettings() {
+        var selectedCoachPlan = getCoachPlan();
+        var vmaAnalysis = analyzeVmaFromActivities();
+        var coachPlanOptions = state.plans.map(function (plan) {
+          return '<option value="' + escHtml(plan.id) + '" ' + (selectedCoachPlan && selectedCoachPlan.id === plan.id ? "selected" : "") + '>' + escHtml(plan.name) + '</option>';
+        }).join("");
+        var performance = getCoachPerformanceSnapshot();
+        var pendingProgram = state.coachSettings.pendingProgram;
         var suggestions = buildCoachSuggestions();
         var suggestionsHtml = suggestions.length
           ? suggestions.map(function (suggestion) {
@@ -3103,6 +3361,45 @@
               '</div>';
             }).join("")
           : '<p class="muted">Aucune suggestion en attente.</p>';
+        var programRecommendationsHtml = "";
+        if (pendingProgram && selectedCoachPlan && pendingProgram.planId === selectedCoachPlan.id) {
+          programRecommendationsHtml = pendingProgram.recommendations.map(function (recommendation) {
+            var detail = recommendation.structure.reps + " × " + recommendation.structure.workLabel;
+            if (recommendation.structure.recLabel) detail += " · récupération " + recommendation.structure.recLabel;
+            if (recommendation.structure.workPace) detail += " · " + recommendation.structure.workPace;
+            return '<div class="coach-context-row"><strong>' + fmtDateFR(recommendation.date) + ' · ' + escHtml(recommendation.title) + '</strong><span>' + escHtml(recommendation.type + " · " + detail) + '</span></div>';
+          }).join("");
+        }
+        var performancePaceText = performance.averagePaceSeconds > 0
+          ? Math.floor(performance.averagePaceSeconds / 60) + ":" + String(performance.averagePaceSeconds % 60).padStart(2, "0") + "/km moyenne"
+          : "allure moyenne indisponible";
+        var performanceGapText = pendingProgram && pendingProgram.performanceGap !== 0
+          ? Math.round(Math.abs(pendingProgram.performanceGap) * 100) + "% " + (pendingProgram.performanceGap > 0 ? "plus rapide" : "plus lent") + " que l'allure moyenne"
+          : "comparaison allure objectif non disponible";
+        var vmaEvidenceHtml = vmaAnalysis.efforts.map(function (effort) {
+          return '<div class="coach-context-row"><strong>' + fmtDateFR(effort.date) + ' · ' + escHtml(effort.title) + '</strong><span>' + effort.distanceKm + ' km · FC ' + effort.avgHR + '/' + effort.maxHR + ' bpm · VMA calculée ' + effort.vmaKmh.toFixed(1) + ' km/h</span></div>';
+        }).join("");
+        var vmaAnalysisHtml = '<section class="card">' +
+          '<h2 class="card-title">Analyse de VMA</h2>' +
+          (vmaAnalysis.estimateKmh > 0
+            ? '<div class="coach-context-row"><strong>Estimation ' + vmaAnalysis.estimateKmh.toFixed(1) + ' km/h</strong><span>Confiance ' + vmaAnalysis.confidence + ' · médiane de ' + vmaAnalysis.efforts.length + ' efforts récents, plats et à FC élevée.</span></div>' +
+              vmaEvidenceHtml +
+              (selectedCoachPlan ? '<div class="row-actions" style="margin-top:10px;"><button type="button" class="btn-primary" onclick="applyVmaEstimate(\'' + escHtml(selectedCoachPlan.id) + '\', ' + vmaAnalysis.estimateKmh + ')">Utiliser comme VMA actuelle</button></div>' : "")
+            : '<p class="muted">Aucun effort récent exploitable. Importe le CSV Garmin avec la distance, la durée et les fréquences cardiaques moyenne/maximale; l’analyse utilise les courses de 3 à 15 km, peu vallonnées et à effort soutenu.</p>' +
+              '<button type="button" class="btn-sm" onclick="openImportModal()">Importer des activités</button>') +
+          '<p class="muted" style="font-size:11px; margin:10px 0 0;">Estimation indicative à partir des performances, pas une mesure de terrain ni un test en laboratoire.</p>' +
+          '</section>';
+        var adaptiveProgramHtml = '<section class="card">' +
+          '<h2 class="card-title">Programme auto-adaptatif</h2>' +
+          '<div class="field"><label for="coach-plan-select">Objectif à préparer</label><select id="coach-plan-select" onchange="selectCoachPlan(this.value)">' + coachPlanOptions + '</select></div>' +
+          '<div class="coach-context-row"><strong>Performances · 28 jours</strong><span>' + performance.count + ' sorties · ' + performance.totalKm + ' km · ' + performance.weeklyKm + ' km/sem · sortie longue ' + performance.longestRunKm + ' km · ' + escHtml(performancePaceText) + '</span></div>' +
+          (pendingProgram && selectedCoachPlan && pendingProgram.planId === selectedCoachPlan.id
+            ? '<div class="coach-context-row"><strong>Écart à l’objectif</strong><span>' + escHtml(performanceGapText) + ' · VMA ' + (pendingProgram.vmaKmh || "non renseignée") + ' → ' + (pendingProgram.targetVmaKmh || "non définie") + ' km/h</span></div>' +
+              programRecommendationsHtml +
+              '<div class="row-actions" style="margin-top:10px;"><button type="button" class="btn-green" onclick="applyCoachProgram()">Appliquer aux séances futures</button><button type="button" class="btn-sm" onclick="generateCoachProgram()">Régénérer</button></div>'
+            : '<p class="muted" style="margin:8px 0;">Génère un aperçu basé sur les quatre dernières semaines, la VMA, l’allure objectif et la date de course. Seules les structures des huit prochaines séances non réalisées pourront être modifiées.</p>' +
+              '<button type="button" class="btn-primary" onclick="generateCoachProgram()">Générer le programme</button>') +
+          '</section>';
         var planContextHtml = state.plans.map(function (plan) {
           return '<div class="coach-context-row"><strong>' + escHtml(plan.name) + '</strong><span>' + escHtml(coachPlanContext(plan)) + '</span></div>';
         }).join("");
@@ -3150,6 +3447,8 @@
               '<div class="field" style="margin-top:10px;"><label for="coach-notes">Informations personnalisées supplémentaires</label><textarea id="coach-notes" rows="5" placeholder="Contraintes, blessures à prendre en compte, préférences, équipement…">' + escHtml(state.coachSettings.customNotes || "") + '</textarea></div>' +
               '<div class="row-actions" style="margin-top:10px;"><button type="button" class="btn-primary" onclick="saveCoachSettings()">Enregistrer</button></div>' +
             '</section>' +
+            vmaAnalysisHtml +
+            adaptiveProgramHtml +
             '<section class="card"><h2 class="card-title">Suggestions à ajouter</h2>' + suggestionsHtml + '</section>' +
           '</div>' +
           '<div>' +
