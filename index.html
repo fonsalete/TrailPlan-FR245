@@ -1649,10 +1649,31 @@
 
       function formatPaceFromSpeed(speedMps) {
         var totalSeconds = Math.round(1000 / speedMps);
+        return formatPaceFromSeconds(totalSeconds);
+      }
+
+      function formatPaceFromSeconds(totalSeconds) {
         return Math.floor(totalSeconds / 60) + ":" + String(totalSeconds % 60).padStart(2, "0");
       }
 
-      function garminPaceTarget(vmaKmh, intensityBand) {
+      function garminPaceTargetFromText(paceText) {
+        var matches = String(paceText || "").match(/\d{1,2}:[0-5]\d/g) || [];
+        if (matches.length < 2) return null;
+        var firstSeconds = parseInt(matches[0].split(":")[0], 10) * 60 + parseInt(matches[0].split(":")[1], 10);
+        var secondSeconds = parseInt(matches[1].split(":")[0], 10) * 60 + parseInt(matches[1].split(":")[1], 10);
+        if (firstSeconds <= 0 || secondSeconds <= 0 || firstSeconds === secondSeconds) return null;
+        var fastSeconds = Math.min(firstSeconds, secondSeconds);
+        var slowSeconds = Math.max(firstSeconds, secondSeconds);
+        return {
+          lowSpeed: Math.round(1000 / slowSeconds * 1000) / 1000,
+          highSpeed: Math.round(1000 / fastSeconds * 1000) / 1000,
+          label: formatPaceFromSeconds(fastSeconds) + "–" + formatPaceFromSeconds(slowSeconds) + "/km"
+        };
+      }
+
+      function garminPaceTarget(vmaKmh, intensityBand, explicitPaceText) {
+        var explicitTarget = garminPaceTargetFromText(explicitPaceText);
+        if (explicitTarget) return explicitTarget;
         var vma = parseNum(vmaKmh);
         if (vma <= 0 || !intensityBand) return null;
         var lowSpeed = Math.round(vma * intensityBand[0] / 3.6 * 1000) / 1000;
@@ -1723,7 +1744,7 @@
         var cooldownMin = parseNum(structure.cooldownMin);
         var reps = Math.min(40, Math.max(1, Math.round(parseNum(structure.reps) || 1)));
         if (warmupMin > 0) {
-          var warmupTarget = garminPaceTarget(plan && plan.vmaKmh, getPaceIntensityBand(session, "warmup"));
+          var warmupTarget = garminPaceTarget(plan && plan.vmaKmh, getPaceIntensityBand(session, "warmup"), structure.warmupPace);
           steps.push(garminExecutableStep(stepOrder++, garminStepName("WU", warmupMin + " min", structure.warmupPace), { type: "Time_t", value: Math.round(warmupMin * 60) }, { id: 1, key: "warmup" }, null, warmupTarget));
         }
         var workDuration = garminDurationFromLabel(structure.workLabel, structure.workSec);
@@ -1733,8 +1754,8 @@
         var recoveryDuration = garminDurationFromLabel(structure.recLabel, structure.recSec);
         var workName = garminStepName("Eff", structure.workLabel, structure.workPace);
         var recoveryName = garminStepName("Rec", structure.recLabel, "");
-        var workTarget = garminPaceTarget(plan && plan.vmaKmh, getPaceIntensityBand(session, "work"));
-        var recoveryTarget = garminPaceTarget(plan && plan.vmaKmh, getPaceIntensityBand(session, "recovery"));
+        var workTarget = garminPaceTarget(plan && plan.vmaKmh, getPaceIntensityBand(session, "work"), structure.workPace);
+        var recoveryTarget = garminPaceTarget(plan && plan.vmaKmh, getPaceIntensityBand(session, "recovery"), structure.recLabel);
         if (reps > 1 && recoveryDuration) {
           var repeatChildId = nextChildStepId++;
           var repeatOrder = stepOrder++;
@@ -1750,7 +1771,7 @@
           steps.push(garminExecutableStep(stepOrder++, workName, workDuration, { id: 3, key: "interval" }, null, workTarget));
         }
         if (cooldownMin > 0) {
-          var cooldownTarget = garminPaceTarget(plan && plan.vmaKmh, getPaceIntensityBand(session, "cooldown"));
+          var cooldownTarget = garminPaceTarget(plan && plan.vmaKmh, getPaceIntensityBand(session, "cooldown"), structure.cooldownPace);
           steps.push(garminExecutableStep(stepOrder++, garminStepName("CD", cooldownMin + " min", structure.cooldownPace), { type: "Time_t", value: Math.round(cooldownMin * 60) }, { id: 2, key: "cooldown" }, null, cooldownTarget));
         }
         var runningSport = { sportTypeId: 1, sportTypeKey: "running" };
@@ -3718,7 +3739,7 @@
           var detailRow = "";
           if (isExp) {
             var st = s.structure;
-            var workPaceTarget = garminPaceTarget(plan.vmaKmh, getPaceIntensityBand(s, "work"));
+            var workPaceTarget = garminPaceTarget(plan.vmaKmh, getPaceIntensityBand(s, "work"), st.workPace);
             var workPaceText = workPaceTarget ? workPaceTarget.label : st.workPace;
             detailRow = '<tr><td colspan="6" style="background:var(--bg); padding:10px;">' +
               '<div class="struct-row warmup"><strong>Échauffement</strong><span>' + st.warmupMin + ' min</span><span>' + escHtml(st.warmupPace) + '</span><span class="muted">Progressif</span></div>' +
