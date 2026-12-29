@@ -944,7 +944,7 @@
 
       <!-- Structure détaillée de la séance (Warmup / Intervalles / Récupération / Cooldown) -->
       <div class="struct-card">
-        <div class="muted" style="font-size:11px; font-weight:700; text-transform:uppercase; margin-bottom:8px;">Blocs structurés (pour l'export TCX Forerunner 245)</div>
+        <div class="muted" style="font-size:11px; font-weight:700; text-transform:uppercase; margin-bottom:8px;">Blocs structurés pour Garmin Connect</div>
         <div class="form-grid" style="grid-template-columns: 1fr 1fr;">
           <div class="field">
             <label for="es-wu-min">Échauffement (min)</label>
@@ -985,7 +985,7 @@
       <div class="modal-footer" style="justify-content:space-between;">
         <div class="row-actions">
           <button type="button" class="btn-danger btn-sm" onclick="deleteCurrentSession()">Supprimer</button>
-          <button type="button" class="btn-blue btn-sm" onclick="exportCurrentModalTCX()">Exporter TCX</button>
+          <button type="button" class="btn-blue btn-sm" onclick="exportCurrentModalJSON()">JSON Garmin</button>
         </div>
         <div class="row-actions">
           <button type="button" onclick="closeModal('modal-session')">Annuler</button>
@@ -1537,17 +1537,7 @@
         showToast("Séance supprimée.");
       };
 
-      function xmlEscape(value) {
-        return String(value == null ? "" : value)
-          .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
-          .replace(/&/g, "&amp;")
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;")
-          .replace(/"/g, "&quot;")
-          .replace(/'/g, "&apos;");
-      }
-
-      function tcxDurationFromLabel(label, fallbackSeconds) {
+      function garminDurationFromLabel(label, fallbackSeconds) {
         var text = String(label || "").toLowerCase().replace(/,/g, ".");
         var match = text.match(/(\d+(?:\.\d+)?)\s*(km|m)\b/);
         if (match) {
@@ -1572,7 +1562,7 @@
         return seconds > 0 ? { type: "Time_t", value: Math.round(seconds) } : null;
       }
 
-      function compactTcxLabel(prefix, durationLabel, guidance) {
+      function garminStepName(prefix, durationLabel, guidance) {
         var durationText = String(durationLabel || "").toLowerCase();
         var duration = durationText.match(/(\d+(?:\.\d+)?)\s*(km|m)\b/);
         if (duration) durationText = duration[1] + duration[2];
@@ -1592,29 +1582,7 @@
         return parts.join(" ").slice(0, 15).trim();
       }
 
-      function tcxStep(stepId, name, duration, intensity, elementName) {
-        if (!duration || duration.value <= 0) return "";
-        var unit = duration.type === "Distance_t" ? "Meters" : "Seconds";
-        var tag = elementName || "Step";
-        var indent = tag === "Child" ? "          " : "      ";
-        return indent + "<" + tag + " xsi:type=\"Step_t\">\n" +
-          indent + "  <StepId>" + stepId + "</StepId>\n" +
-          indent + "  <Name>" + xmlEscape(name) + "</Name>\n" +
-          indent + "  <Duration xsi:type=\"" + duration.type + "\"><" + unit + ">" + duration.value + "</" + unit + "></Duration>\n" +
-          indent + "  <Intensity>" + intensity + "</Intensity>\n" +
-          indent + "  <Target xsi:type=\"None_t\"></Target>\n" +
-          indent + "</" + tag + ">";
-      }
-
-      function tcxRepeat(stepId, repetitions, children) {
-        return "      <Step xsi:type=\"Repeat_t\">\n" +
-          "        <StepId>" + stepId + "</StepId>\n" +
-          "        <Repetitions>" + repetitions + "</Repetitions>\n" +
-          children.join("\n") + "\n" +
-          "      </Step>";
-      }
-
-      function tcxWorkoutName(value, usedNames) {
+      function garminWorkoutName(value, usedNames) {
         var chars = Array.from(String(value || "Workout").trim().replace(/\s+/g, " "));
         var base = chars.slice(0, 15).join("").trim();
         var boundary = base.lastIndexOf(" ");
@@ -1631,7 +1599,40 @@
         return candidate;
       }
 
-      function tcxWorkoutNotes(structure) {
+      function garminExecutableStep(stepOrder, name, duration, stepType, childStepId) {
+        if (!duration || duration.value <= 0) return null;
+        var isDistance = duration.type === "Distance_t";
+        return {
+          type: "ExecutableStepDTO",
+          stepId: null,
+          stepOrder: stepOrder,
+          stepType: { stepTypeId: stepType.id, stepTypeKey: stepType.key },
+          childStepId: childStepId,
+          description: name,
+          endCondition: isDistance
+            ? { conditionTypeId: 3, conditionTypeKey: "distance" }
+            : { conditionTypeId: 2, conditionTypeKey: "time" },
+          endConditionValue: duration.value,
+          targetType: { workoutTargetTypeId: 1, workoutTargetTypeKey: "no.target" },
+          targetValueOne: null,
+          targetValueTwo: null
+        };
+      }
+
+      function garminRepeatStep(stepOrder, childStepId, repetitions, workoutSteps) {
+        return {
+          type: "RepeatGroupDTO",
+          stepId: null,
+          stepOrder: stepOrder,
+          stepType: { stepTypeId: 6, stepTypeKey: "repeat" },
+          childStepId: childStepId,
+          numberOfIterations: repetitions,
+          workoutSteps: workoutSteps,
+          smartRepeat: false
+        };
+      }
+
+      function garminWorkoutDescription(structure) {
         return [
           structure.warmupPace && "Warm-up: " + structure.warmupPace,
           (structure.workLabel || structure.workPace) && "Effort: " + [structure.workLabel, structure.workPace].filter(Boolean).join(" / "),
@@ -1640,69 +1641,72 @@
         ].filter(Boolean).join(" | ");
       }
 
-      function buildTCXWorkout(session, workoutName) {
+      function buildGarminWorkout(session, workoutName) {
         var structure = session.structure || defaultStructure(session.type, session.plannedKm);
         var steps = [];
-        var nextStepId = 1;
+        var stepOrder = 1;
+        var nextChildStepId = 1;
         var warmupMin = parseNum(structure.warmupMin);
         var cooldownMin = parseNum(structure.cooldownMin);
         var reps = Math.min(40, Math.max(1, Math.round(parseNum(structure.reps) || 1)));
         if (warmupMin > 0) {
-          steps.push(tcxStep(nextStepId++, compactTcxLabel("WU", warmupMin + " min", structure.warmupPace), { type: "Time_t", value: Math.round(warmupMin * 60) }, "Active"));
+          steps.push(garminExecutableStep(stepOrder++, garminStepName("WU", warmupMin + " min", structure.warmupPace), { type: "Time_t", value: Math.round(warmupMin * 60) }, { id: 1, key: "warmup" }, null));
         }
-        var workDuration = tcxDurationFromLabel(structure.workLabel, structure.workSec);
+        var workDuration = garminDurationFromLabel(structure.workLabel, structure.workSec);
         if (!workDuration && parseNum(session.plannedKm) > 0) {
           workDuration = { type: "Distance_t", value: Math.round(parseNum(session.plannedKm) * 1000) };
         }
-        var recoveryDuration = tcxDurationFromLabel(structure.recLabel, structure.recSec);
-        var workName = compactTcxLabel("Eff", structure.workLabel, structure.workPace);
-        var recoveryName = compactTcxLabel("Rec", structure.recLabel, "");
+        var recoveryDuration = garminDurationFromLabel(structure.recLabel, structure.recSec);
+        var workName = garminStepName("Eff", structure.workLabel, structure.workPace);
+        var recoveryName = garminStepName("Rec", structure.recLabel, "");
         if (reps > 1 && recoveryDuration) {
-          var repeatId = nextStepId++;
-          var repeatedWork = tcxStep(nextStepId++, workName, workDuration, "Active", "Child");
-          var repeatedRecovery = tcxStep(nextStepId++, recoveryName, recoveryDuration, "Resting", "Child");
-          steps.push(tcxRepeat(repeatId, reps - 1, [repeatedWork, repeatedRecovery]));
-          steps.push(tcxStep(nextStepId++, workName, workDuration, "Active"));
+          var repeatChildId = nextChildStepId++;
+          var repeatOrder = stepOrder++;
+          var repeatedWork = garminExecutableStep(stepOrder++, workName, workDuration, { id: 3, key: "interval" }, repeatChildId);
+          var repeatedRecovery = garminExecutableStep(stepOrder++, recoveryName, recoveryDuration, { id: 4, key: "recovery" }, repeatChildId);
+          steps.push(garminRepeatStep(repeatOrder, repeatChildId, reps - 1, [repeatedWork, repeatedRecovery].filter(Boolean)));
+          steps.push(garminExecutableStep(stepOrder++, workName, workDuration, { id: 3, key: "interval" }, null));
         } else if (reps > 1) {
-          steps.push(tcxRepeat(nextStepId++, reps, [tcxStep(nextStepId++, workName, workDuration, "Active", "Child")]));
+          var repeatChildId = nextChildStepId++;
+          var repeatOrder = stepOrder++;
+          var repeatedWork = garminExecutableStep(stepOrder++, workName, workDuration, { id: 3, key: "interval" }, repeatChildId);
+          steps.push(garminRepeatStep(repeatOrder, repeatChildId, reps, [repeatedWork].filter(Boolean)));
         } else {
-          steps.push(tcxStep(nextStepId++, workName, workDuration, "Active"));
+          steps.push(garminExecutableStep(stepOrder++, workName, workDuration, { id: 3, key: "interval" }, null));
         }
         if (cooldownMin > 0) {
-          steps.push(tcxStep(nextStepId++, compactTcxLabel("CD", cooldownMin + " min", structure.cooldownPace), { type: "Time_t", value: Math.round(cooldownMin * 60) }, "Active"));
+          steps.push(garminExecutableStep(stepOrder++, garminStepName("CD", cooldownMin + " min", structure.cooldownPace), { type: "Time_t", value: Math.round(cooldownMin * 60) }, { id: 2, key: "cooldown" }, null));
         }
-        var workoutNotes = tcxWorkoutNotes(structure);
-        return "    <Workout Sport=\"Running\">\n" +
-          "      <Name>" + xmlEscape(tcxWorkoutName(workoutName)) + "</Name>\n" +
-          steps.filter(Boolean).join("\n") + "\n" +
-          (workoutNotes ? "      <Notes>" + xmlEscape(workoutNotes) + "</Notes>\n" : "") +
-          "    </Workout>";
+        var runningSport = { sportTypeId: 1, sportTypeKey: "running" };
+        return {
+          workoutName: garminWorkoutName(workoutName),
+          description: garminWorkoutDescription(structure),
+          sportType: runningSport,
+          workoutSegments: [{
+            segmentOrder: 1,
+            sportType: runningSport,
+            workoutSteps: steps.filter(Boolean)
+          }]
+        };
       }
 
-      function tcxDocument(workouts) {
-        return '<?xml version="1.0" encoding="UTF-8"?>\n' +
-          '<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">\n' +
-          "  <Workouts>\n" + workouts.join("\n") + "\n  </Workouts>\n" +
-          "</TrainingCenterDatabase>";
-      }
-
-      window.exportSingleSessionTCX = function (planId, sid) {
+      window.exportSingleSessionJSON = function (planId, sid) {
         var plan = state.plans.find(function (p) { return p.id === planId; });
         if (!plan) return;
         var s = plan.sessions.find(function (x) { return x.id === sid; });
         if (!s) return;
-        var xml = tcxDocument([buildTCXWorkout(s, s.title)]);
-        downloadFile(normText(s.title).replace(/\s+/g, "_") + ".tcx", xml, "application/vnd.garmin.tcx+xml");
+        var workout = buildGarminWorkout(s, s.title);
+        downloadFile(normText(s.title).replace(/\s+/g, "_") + ".json", JSON.stringify(workout, null, 2), "application/json");
       };
 
-      window.exportCurrentModalTCX = function () {
-        window.exportSingleSessionTCX(
+      window.exportCurrentModalJSON = function () {
+        window.exportSingleSessionJSON(
           document.getElementById("es-plan-id").value,
           document.getElementById("es-id").value
         );
       };
 
-      window.exportPlanTCX = function (planId) {
+      window.exportPlanGarminJSON = function (planId) {
         var plan = state.plans.find(function (p) { return p.id === planId; });
         if (!plan) return;
         var sessions = plan.sessions.filter(function (s) { return s.status !== "Réalisée"; });
@@ -1711,10 +1715,13 @@
           return;
         }
         var usedNames = {};
-        var workouts = sessions.map(function (s) {
-          return buildTCXWorkout(s, tcxWorkoutName(s.date + " " + s.title, usedNames));
+        sessions.forEach(function (s) {
+          var workoutName = garminWorkoutName(s.date + " " + s.title, usedNames);
+          var workout = buildGarminWorkout(s, workoutName);
+          var filename = normText(s.date + "_" + s.title).replace(/\s+/g, "_") + ".json";
+          downloadFile(filename, JSON.stringify(workout, null, 2), "application/json");
         });
-        downloadFile(normText(plan.name).replace(/\s+/g, "_") + ".tcx", tcxDocument(workouts), "application/vnd.garmin.tcx+xml");
+        showToast(sessions.length + " fichiers JSON Garmin exportés.");
       };
 
       window.exportPlanJSON = function (planId) {
@@ -3173,7 +3180,7 @@
             '<td class="text-green">' + reelTxt + '</td>' +
             '<td><div class="row-actions">' +
               '<button type="button" class="btn-sm" onclick="toggleSessionDetail(\'' + escHtml(s.id) + '\')">' + (isExp ? "Masquer" : "Détail") + '</button>' +
-              '<button type="button" class="btn-sm btn-blue" onclick="exportSingleSessionTCX(\'' + escHtml(plan.id) + '\', \'' + escHtml(s.id) + '\')">TCX</button>' +
+              '<button type="button" class="btn-sm btn-blue" onclick="exportSingleSessionJSON(\'' + escHtml(plan.id) + '\', \'' + escHtml(s.id) + '\')">JSON Garmin</button>' +
               '<button type="button" class="btn-sm" onclick="openSessionModal(\'' + escHtml(plan.id) + '\', \'' + escHtml(s.id) + '\')">Éditer</button>' +
             '</div></td>' +
           '</tr>' + detailRow;
@@ -3184,8 +3191,8 @@
             '<div class="card-title">' +
               '<span>Paramètres de l\'objectif</span>' +
               '<div class="row-actions">' +
-                '<button type="button" class="btn-sm btn-blue" onclick="exportPlanTCX(\'' + escHtml(plan.id) + '\')">Exporter TCX (tout à venir)</button>' +
-                '<button type="button" class="btn-sm btn-purple" onclick="exportPlanJSON(\'' + escHtml(plan.id) + '\')">Export JSON</button>' +
+                '<button type="button" class="btn-sm btn-blue" onclick="exportPlanGarminJSON(\'' + escHtml(plan.id) + '\')">JSON Garmin (tout à venir)</button>' +
+                '<button type="button" class="btn-sm btn-purple" onclick="exportPlanJSON(\'' + escHtml(plan.id) + '\')">Sauvegarde JSON du plan</button>' +
                 '<button type="button" class="btn-sm" onclick="exportPlanCSV(\'' + escHtml(plan.id) + '\')">Export CSV</button>' +
                 '<button type="button" class="btn-sm btn-danger" onclick="deletePlan(\'' + escHtml(plan.id) + '\')">Supprimer</button>' +
               '</div>' +
