@@ -406,6 +406,21 @@
     }
     .suggestion-text strong { font-size: 13px; color: var(--text); }
     .suggestion-text span { font-size: 12px; color: var(--muted); }
+    .coach-settings-grid > div { min-width: 0; }
+    .coach-context-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 4px;
+      align-items: center;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .coach-context-row:last-child { border-bottom: 0; }
+    .coach-context-row strong { font-size: 12px; }
+    .coach-context-row span { min-width: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+    @media (min-width: 560px) {
+      .coach-context-row { grid-template-columns: minmax(110px, 0.65fr) minmax(0, 1.35fr) auto; }
+    }
 
     /* Tables & Badges */
     .table-wrap {
@@ -1047,6 +1062,12 @@
       };
 
       var STORAGE_KEY = "trailplan_fr245_offline_v1";
+      var COACH_LOCATIONS = [
+        { id: "bouguenais", label: "Bouguenais / St-Sébastien", shortLabel: "Bouguenais", lat: 47.1844, lon: -1.5200 },
+        { id: "condat", label: "Condat-en-Combraille", shortLabel: "Condat", lat: 45.8519, lon: 2.5625 },
+        { id: "chaptines", label: "Chaptines / Thines", shortLabel: "Chaptines / Thines", lat: 44.542308, lon: 4.015287 },
+        { id: "pinette", label: "Île Pinette", shortLabel: "Île Pinette", lat: 47.2131, lon: -1.4983 }
+      ];
 
       // =========================================================================
       // 3. ÉTAT INITIAL
@@ -1055,6 +1076,11 @@
         activeTab: "general",
         activities: [],
         plans: [],
+        coachSettings: {
+          guidelines: "Priorité : développer la VMA progressivement et durablement. Utiliser la VMA actuelle du plan comme référence pour les allures. Respecter les récupérations et adapter l'allure au dénivelé et au terrain.",
+          customNotes: "",
+          dismissedSuggestions: []
+        },
         expandedSessions: {},
         loop: {
           centerLat: 47.1844,
@@ -1170,6 +1196,10 @@
               state.activeTab = parsed.activeTab || "general";
               state.activities = Array.isArray(parsed.activities) ? parsed.activities : [];
               state.plans = parsed.plans;
+              if (parsed.coachSettings && typeof parsed.coachSettings === "object") {
+                state.coachSettings = Object.assign(state.coachSettings, parsed.coachSettings);
+                if (!Array.isArray(state.coachSettings.dismissedSuggestions)) state.coachSettings.dismissedSuggestions = [];
+              }
               state.expandedSessions = parsed.expandedSessions || {};
               if (parsed.loop) state.loop = Object.assign(state.loop, parsed.loop);
               if (repairFutureCompletedSessions()) saveState();
@@ -2982,10 +3012,163 @@
       // =========================================================================
       // 14. RENDU DES ONGLETS & VUES
       // =========================================================================
+      function getCoachPlan() {
+        return state.plans.find(function (plan) { return plan.id === state.activeTab; }) || state.plans[0] || null;
+      }
+
+      function coachPlanContext(plan) {
+        if (!plan) return "Aucun objectif enregistré.";
+        var vma = plan.vmaKmh > 0 ? plan.vmaKmh + " km/h" : "à renseigner";
+        var targetVma = plan.targetVmaKmh > 0 ? plan.targetVmaKmh + " km/h" : "à définir";
+        var pace = plan.goalPace ? plan.goalPace + "/km" : "à définir";
+        return plan.name + " : " + plan.distanceKm + " km, +" + plan.dplusM + " m, course " + (plan.raceDate || "non datée") +
+          "; VMA " + vma + " → " + targetVma + "; allure objectif " + pace + ".";
+      }
+
+      function buildCoachSuggestions() {
+        var suggestions = [];
+        var guidelines = String(state.coachSettings.guidelines || "").toLowerCase();
+        var dismissed = state.coachSettings.dismissedSuggestions || [];
+        var plan = getCoachPlan();
+        if (plan) {
+          var planText = coachPlanContext(plan);
+          if (guidelines.indexOf(planText.toLowerCase()) === -1) {
+            suggestions.push({
+              id: "plan-context-" + plan.id + "-" + (plan.vmaKmh || 0) + "-" + (plan.targetVmaKmh || 0) + "-" + (plan.goalPace || ""),
+              title: "Ajouter l'objectif du plan courant",
+              text: "Prendre en compte " + planText
+            });
+          }
+        }
+        var locationText = "Sites habituels : " + COACH_LOCATIONS.map(function (location) { return location.label; }).join(", ") +
+          ". Adapter les séances au terrain : " + Object.keys(SURFACE_META).map(function (key) { return SURFACE_META[key].label; }).join(", ") + ".";
+        if (guidelines.indexOf("sites habituels :") === -1) {
+          suggestions.push({ id: "local-route-context", title: "Ajouter les lieux et terrains habituels", text: locationText });
+        }
+        return suggestions.filter(function (suggestion) { return dismissed.indexOf(suggestion.id) === -1; });
+      }
+
+      window.saveCoachSettings = function () {
+        state.coachSettings.guidelines = document.getElementById("coach-guidelines").value;
+        state.coachSettings.customNotes = document.getElementById("coach-notes").value;
+        saveState();
+        renderAll();
+        showToast("Paramètres du coach enregistrés.");
+      };
+
+      window.acceptCoachSuggestion = function (suggestionId) {
+        var guidelinesInput = document.getElementById("coach-guidelines");
+        var notesInput = document.getElementById("coach-notes");
+        if (guidelinesInput) state.coachSettings.guidelines = guidelinesInput.value;
+        if (notesInput) state.coachSettings.customNotes = notesInput.value;
+        var suggestion = buildCoachSuggestions().find(function (item) { return item.id === suggestionId; });
+        if (!suggestion) return;
+        var current = String(state.coachSettings.guidelines || "").trim();
+        state.coachSettings.guidelines = current ? current + "\n" + suggestion.text : suggestion.text;
+        state.coachSettings.dismissedSuggestions.push(suggestion.id);
+        saveState();
+        renderAll();
+        showToast("Suggestion ajoutée aux directives.");
+      };
+
+      window.dismissCoachSuggestion = function (suggestionId) {
+        var guidelinesInput = document.getElementById("coach-guidelines");
+        var notesInput = document.getElementById("coach-notes");
+        if (guidelinesInput) state.coachSettings.guidelines = guidelinesInput.value;
+        if (notesInput) state.coachSettings.customNotes = notesInput.value;
+        if (state.coachSettings.dismissedSuggestions.indexOf(suggestionId) === -1) {
+          state.coachSettings.dismissedSuggestions.push(suggestionId);
+        }
+        saveState();
+        renderAll();
+      };
+
+      window.openCoachLocation = function (lat, lon, label) {
+        state.loop.centerLat = lat;
+        state.loop.centerLon = lon;
+        state.activeTab = "carte";
+        saveState();
+        renderAll();
+        showToast("Carte centrée sur " + label + ".");
+      };
+
+      function renderCoachSettings() {
+        var suggestions = buildCoachSuggestions();
+        var suggestionsHtml = suggestions.length
+          ? suggestions.map(function (suggestion) {
+              return '<div class="suggestion-item">' +
+                '<div class="suggestion-text"><strong>' + escHtml(suggestion.title) + '</strong><span>' + escHtml(suggestion.text) + '</span></div>' +
+                '<div class="row-actions"><button type="button" class="btn-green btn-sm" onclick="acceptCoachSuggestion(\'' + escHtml(suggestion.id) + '\')">Accepter</button>' +
+                '<button type="button" class="btn-sm" onclick="dismissCoachSuggestion(\'' + escHtml(suggestion.id) + '\')">Ignorer</button></div>' +
+              '</div>';
+            }).join("")
+          : '<p class="muted">Aucune suggestion en attente.</p>';
+        var planContextHtml = state.plans.map(function (plan) {
+          return '<div class="coach-context-row"><strong>' + escHtml(plan.name) + '</strong><span>' + escHtml(coachPlanContext(plan)) + '</span></div>';
+        }).join("");
+        var locationHtml = COACH_LOCATIONS.map(function (location) {
+          return '<div class="coach-context-row"><strong>' + escHtml(location.label) + '</strong><span>' + location.lat + ', ' + location.lon + '</span>' +
+            '<button type="button" class="btn-sm" onclick="openCoachLocation(' + location.lat + ', ' + location.lon + ', \'' + escHtml(location.label) + '\')">Carte</button></div>';
+        }).join("");
+        var surfaceHtml = Object.keys(SURFACE_META).map(function (key) {
+          var surface = SURFACE_META[key];
+          return '<div class="coach-context-row"><strong>' + escHtml(surface.label) + '</strong><span>' + escHtml(surface.breakdown) + '</span></div>';
+        }).join("");
+        var currentSurface = SURFACE_META[state.loop.surface] || SURFACE_META.sentier;
+        var currentLayer = OSM_LAYERS[state.loop.layer] || OSM_LAYERS.osm;
+        var waypointText = state.loop.waypoints.length
+          ? state.loop.waypoints.map(function (point, index) { return "#" + (index + 1) + " " + point.lat.toFixed(5) + ", " + point.lon.toFixed(5); }).join(" · ")
+          : "Aucun point personnalisé";
+        var types = {};
+        state.plans.forEach(function (plan) {
+          plan.sessions.forEach(function (session) {
+            types[session.type || "Autre"] = (types[session.type || "Autre"] || 0) + 1;
+          });
+        });
+        var trainingTypes = Object.keys(types).map(function (type) {
+          return '<span class="badge badge-plan">' + escHtml(type) + ' · ' + types[type] + '</span>';
+        }).join(" ");
+        var recentActivities = state.activities.slice().sort(function (a, b) { return a.date < b.date ? 1 : -1; }).slice(0, 6);
+        var activityHtml = recentActivities.length
+          ? recentActivities.map(function (activity) {
+              var pace = activity.distanceKm > 0 && activity.durationMin > 0
+                ? (function () {
+                    var minPerKm = activity.durationMin / activity.distanceKm;
+                    var wholeMinutes = Math.floor(minPerKm);
+                    return wholeMinutes + ":" + String(Math.round((minPerKm - wholeMinutes) * 60)).padStart(2, "0") + "/km";
+                  })()
+                : "Allure indisponible";
+              return '<div class="coach-context-row"><strong>' + escHtml(activity.title) + '</strong><span>' + fmtDateFR(activity.date) + ' · ' + activity.distanceKm + ' km · +' + activity.dplusM + ' m · ' + escHtml(pace) + '</span></div>';
+            }).join("")
+          : '<p class="muted">Aucune activité importée dans ce navigateur.</p>';
+
+        return '<section class="grid-2 coach-settings-grid">' +
+          '<div>' +
+            '<section class="card">' +
+              '<h2 class="card-title">Directives générales</h2>' +
+              '<div class="field"><label for="coach-guidelines">Consignes du coach</label><textarea id="coach-guidelines" rows="9">' + escHtml(state.coachSettings.guidelines || "") + '</textarea></div>' +
+              '<div class="field" style="margin-top:10px;"><label for="coach-notes">Informations personnalisées supplémentaires</label><textarea id="coach-notes" rows="5" placeholder="Contraintes, blessures à prendre en compte, préférences, équipement…">' + escHtml(state.coachSettings.customNotes || "") + '</textarea></div>' +
+              '<div class="row-actions" style="margin-top:10px;"><button type="button" class="btn-primary" onclick="saveCoachSettings()">Enregistrer</button></div>' +
+            '</section>' +
+            '<section class="card"><h2 class="card-title">Suggestions à ajouter</h2>' + suggestionsHtml + '</section>' +
+          '</div>' +
+          '<div>' +
+            '<section class="card"><h2 class="card-title">Objectifs et séances</h2>' + planContextHtml + '<div style="margin-top:10px;">' + trainingTypes + '</div></section>' +
+            '<section class="card"><h2 class="card-title">Lieux habituels</h2>' + locationHtml + '</section>' +
+            '<section class="card"><h2 class="card-title">Terrains connus</h2>' + surfaceHtml + '</section>' +
+            '<section class="card"><h2 class="card-title">Itinéraire courant</h2>' +
+              '<div class="coach-context-row"><strong>Réglages</strong><span>' + escHtml(currentSurface.label) + ' · ' + (state.loop.mode === "loop" ? "boucle" : "aller simple") + ' · ' + escHtml(currentLayer.name) + ' · ' + state.loop.routeDistKm + ' km / +' + state.loop.routeDplus + ' m</span></div>' +
+              '<div class="coach-context-row"><strong>Points personnalisés</strong><span>' + escHtml(waypointText) + '</span></div></section>' +
+            '<section class="card"><h2 class="card-title">Activités récentes</h2>' + activityHtml + '</section>' +
+          '</div>' +
+        '</section>';
+      }
+
       function renderTabs() {
         var bar = document.getElementById("tabs-bar");
         var html = '<button type="button" class="tab-btn ' + (state.activeTab === "general" ? "active" : "") + '" onclick="switchTab(\'general\')">Général</button>';
         html += '<button type="button" class="tab-btn ' + (state.activeTab === "carte" ? "active" : "") + '" onclick="switchTab(\'carte\')">Carte &amp; Itinéraire OSM</button>';
+        html += '<button type="button" class="tab-btn ' + (state.activeTab === "coach-settings" ? "active" : "") + '" onclick="switchTab(\'coach-settings\')">Coach settings</button>';
         for (var i = 0; i < state.plans.length; i++) {
           var p = state.plans[i];
           html += '<button type="button" class="tab-btn ' + (state.activeTab === p.id ? "active" : "") + '" onclick="switchTab(\'' + escHtml(p.id) + '\')">' + escHtml(p.name) + '</button>';
@@ -3097,6 +3280,10 @@
             '<span class="surface-swatch" style="background:' + sm.color + ';"></span>' + escHtml(sm.label) + '</button>';
         }).join("");
 
+
+        var locationButtons = COACH_LOCATIONS.map(function (location) {
+          return '<button type="button" class="btn-sm" onclick="jumpOSMTo(' + location.lat + ', ' + location.lon + ', \'' + escHtml(location.label) + '\')">' + escHtml(location.shortLabel) + '</button>';
+        }).join("");
         var routeSurfaceLegend = Object.keys(ROUTE_SURFACE_META).map(function (k) {
           var surface = ROUTE_SURFACE_META[k];
           var active = state.loop.routeSurfaceFilter === k;
@@ -3121,10 +3308,7 @@
             '<div class="card-title">' +
               '<span>Planificateur OpenStreetMap</span>' +
               '<div class="row-actions">' +
-                '<button type="button" class="btn-sm" onclick="jumpOSMTo(47.1844, -1.5200, \'Bouguenais / St-Sébastien\')">Bouguenais</button>' +
-                '<button type="button" class="btn-sm" onclick="jumpOSMTo(45.8519, 2.5625, \'Condat-en-Combraille\')">Condat</button>' +
-                '<button type="button" class="btn-sm" onclick="jumpOSMTo(44.542308, 4.015287, \'Chaptines / Thines\')">Chaptines / Thines</button>' +
-                '<button type="button" class="btn-sm" onclick="jumpOSMTo(47.2131, -1.4983, \'Île Pinette\')">Île Pinette</button>' +
+                locationButtons +
                 '<button type="button" class="btn-sm btn-blue" onclick="useGPSLocation()">Me géolocaliser</button>' +
               '</div>' +
             '</div>' +
@@ -3318,6 +3502,8 @@
           main.innerHTML = renderCarteTab();
           updateOSMSummaryDOM();
           setTimeout(initLeafletMap, 60);
+        } else if (state.activeTab === "coach-settings") {
+          main.innerHTML = renderCoachSettings();
         } else {
           var plan = state.plans.find(function (p) { return p.id === state.activeTab; }) || state.plans[0];
           main.innerHTML = plan ? renderPlan(plan) : renderGeneral();
